@@ -14,16 +14,7 @@ VoiceOn requires no account of its own. The extension's controls are currently i
 >
 > [Reading and dubbing scenarios (in Russian)](docs/spec/user-behavior.ru.md)
 
-## Ready-made directions
-
-| From → to | Who it is for |
-| --- | --- |
-| Chinese → English | everyone who wants to understand Chinese videos |
-| Chinese → Russian | |
-| English → Russian | |
-| Russian → English | OSINT researchers |
-
-Each direction uses the recommended models below; anything OpenAI-compatible can replace the translator.
+The YouTube player lets you choose Russian, English or Chinese for the voice track. For example, you can listen to a Chinese video in English or a Russian video in Chinese. The page reader supports Russian and English.
 
 ## How it works
 
@@ -48,6 +39,8 @@ sh install.sh
 ```
 
 The installer prepares a CPU environment, the Russian and English Silero voices, and RUAccent dictionaries and models. Page reading works offline after setup. On a supported NVIDIA (CUDA) or AMD (ROCm) machine, the installer also prepares a GPU environment and downloads OmniVoice (about 3.3 GB) and Whisper large-v3 (about 3.1 GB), on top of the libraries. For page reading alone, run `sh install.sh --cpu`. A machine without a supported GPU gets the page reader. Creating a new video dub with the extension requires the GPU voice.
+
+Allow space for the libraries as well as the models. On our ROCm 7.2 system, the Python environments and speech data take about 25 GB. An additional copy of the packages in a separate `uv` cache takes about 18 GB.
 
 1. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the checkout's `extension` folder.
 2. Click **Запустить сервер** in the VoiceOn popup or run `.venv/bin/python server.py` from the checkout. The server listens at `http://127.0.0.1:3610/`.
