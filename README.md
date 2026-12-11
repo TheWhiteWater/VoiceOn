@@ -54,6 +54,8 @@ The installer prepares a CPU environment, the Russian and English Silero voices,
 3. On an article, choose **Читать страницу** to read the page or **Читать выделенное** to read your selection. Open **Настройки → Чтение** to set your preferred voice and speed for each language.
 4. On YouTube, open VoiceOn next to the player’s captions button. Choose the dubbing language and voice there. For videos that need translation, open **Переводчик и хранение**, then enter the URL and model name of your running local translator or configure your chosen cloud provider. The installer supplies the speech models. You supply the translator.
 
+![VoiceOn reading an article in Chromium with the current paragraph highlighted and the playback controls open](docs/voiceon-reading.png)
+
 The installer registers a native helper for Chrome and Chromium, including before the first launch of either browser. If you load the release ZIP from another folder or install a store build, copy its 32-letter ID from `chrome://extensions`. Run `sh native/install.sh ID` in the VoiceOn checkout and reload the extension. For an initial installation with that ID, run `sh install.sh --extension-id ID`. To register the helper again after moving the checkout, run `sh native/install.sh` (or `sh native/install.sh ID` for a store installation) and reload the extension.
 
 ## Watch together with your agent (MCP)
