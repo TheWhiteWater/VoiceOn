@@ -71,4 +71,6 @@ The regular RUAccent tests use a small stand-in for the library interface. To ch
 VOICEON_TEST_RUACCENT_WEIGHTS=/path/to/weights python -m pytest -q tests/test_accent_compatibility.py -k installed
 ```
 
-The new popup tests find controls by ID, role, focus and visibility. Provider names identify the receiving service. Speech samples exercise particular languages. Some older service-worker tests also check Russian progress messages. When localizing those messages, preserve their checks for stage, timing and error feedback.
+The new popup tests find controls by ID, role, focus and visibility. Provider names identify the receiving service. Speech samples exercise particular languages. Service-worker tests check the messages for preparation, buffering, timing and failures.
+
+The Chromium suite also checks first-run English, switching to Russian while a YouTube menu is open, stored interface preferences, unsaved translator settings, the companion check page and access to the language selector while the local server is offline.

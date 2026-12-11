@@ -1,0 +1,17 @@
+{
+  "description": {
+    "message": "Read pages aloud and add a voice-over to YouTube. Speech runs on your computer. Choose your own translator."
+  },
+  "actionTitle": {
+    "message": "VoiceOn: read aloud"
+  },
+  "openPopup": {
+    "message": "Open the VoiceOn popup"
+  },
+  "toggleReading": {
+    "message": "Read or pause"
+  },
+  "readSelection": {
+    "message": "Read selected text aloud"
+  }
+}

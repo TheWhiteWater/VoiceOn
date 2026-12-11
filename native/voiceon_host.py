@@ -49,7 +49,8 @@ def start():
     if listening():
         return {"ok": True, "started": False, "message": "server is already running"}
     if not PYTHON.exists():
-        return {"ok": False, "message": f"В папке {ROOT} запустите sh install.sh, затем повторите запуск сервера."}
+        return {"ok": False, "code": "installFirst", "folder": str(ROOT),
+                "message": f"Run sh install.sh in {ROOT}, then try starting the server again."}
     LOG.parent.mkdir(exist_ok=True)
     with open(LOG, "ab") as log, open(os.devnull, "rb") as null:
         p = subprocess.Popen([str(PYTHON), str(ROOT / "server.py")], cwd=ROOT, stdin=null, stdout=log,

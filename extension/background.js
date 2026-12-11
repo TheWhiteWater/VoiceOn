@@ -1,5 +1,5 @@
 // VoiceOn MV3 service worker. Register all Chrome listeners synchronously, even on a cold wake.
-importScripts('lang.js', 'sync.js', 'captions.js', 'dubmenu.js',
+importScripts('ui.js', 'lang.js', 'sync.js', 'captions.js', 'dubmenu.js',
   'background/session.js', 'background/platform.js', 'background/youtube.js', 'background/reading.js', 'background/dubbing.js');
 
 const { prefs, service } = workerSession;
@@ -33,6 +33,15 @@ async function dispatch(msg, sender) {
       if (msg.tabCheck) return videoDubbing.panel(tab, msg.pageVideo ?? msg.video, sender.documentId);
       platform.checkServer().then(() => publish(false));
       return view();
+    case 'set-ui-language': {
+      if (!['en', 'ru'].includes(msg.language)) return view();
+      prefs.uiLanguage = VoiceOnUI.setLanguage(msg.language);
+      await chrome.storage.local.set({ uiLanguage: prefs.uiLanguage });
+      updateMenuLanguage();
+      videoDubbing.updateLanguage();
+      publish();
+      return view();
+    }
     case 'open-settings': return platform.openSettings(sender.tab);
     case 'check-server': {
       const status = await platform.checkServer();
@@ -64,17 +73,26 @@ chrome.commands.onCommand.addListener(async (cmd, tab) => {
   if (cmd === 'read-selection') await pageReader.readSelection(tab.id);
 });
 
-chrome.runtime.onInstalled.addListener(() => {
+function updateMenuLanguage() {
+  const { t } = VoiceOnUI;
+  chrome.action.setTitle({ title: t('actionTitle') });
+  chrome.contextMenus.update('read-selection', { title: t('contextSelection') });
+  chrome.contextMenus.update('read-page', { title: t('contextPage') });
+}
+
+chrome.runtime.onInstalled.addListener(async () => {
+  await restored;
+  chrome.action.setTitle({ title: VoiceOnUI.t('actionTitle') });
   // the scripts left in open YouTube pages by the version before are cut off from the extension (they let go of the
   // video and take their button away, dub.js and yt.js): this version puts its own in, without a page reload
   chrome.tabs.query({ url: 'https://www.youtube.com/*' }).then((tabs) => {
     for (const t of tabs) {
-      chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['sync.js', 'dub.js', 'dubmenu.js', 'yt.js'] }).catch(() => {});
+      chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['ui.js', 'sync.js', 'dub.js', 'dubmenu.js', 'yt.js'] }).catch(() => {});
     }
   }).catch(() => {});
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'read-selection', title: 'Озвучить выделенное', contexts: ['selection'] });
-    chrome.contextMenus.create({ id: 'read-page', title: 'Читать страницу вслух', contexts: ['page'] });
+    chrome.contextMenus.create({ id: 'read-selection', title: VoiceOnUI.t('contextSelection'), contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'read-page', title: VoiceOnUI.t('contextPage'), contexts: ['page'] });
   });
 });
 

@@ -1,7 +1,7 @@
 // Restore and save the existing storage format for the reader, the dub and user preferences.
 const workerSession = (() => {
   const prefs = {
-    lang: 'auto', lastLang: 'ru', rates: { ru: 1, en: 1 }, voices: {}, volume: 1,
+    uiLanguage: 'en', lang: 'auto', lastLang: 'ru', rates: { ru: 1, en: 1 }, voices: {}, volume: 1,
     dubLang: 'ru', dubVoices: {}, dubVolume: 1, duck: 0.2, dubSource: { video: '', source: '' }, subs: true,
   };
   const service = { server: 'unknown' };
@@ -9,7 +9,7 @@ const workerSession = (() => {
 
   async function restore() {
     const { state, dub } = await chrome.storage.session.get(['state', 'dub']);
-    const saved = await chrome.storage.local.get(['rate', 'rates', 'volume', 'lang', 'lastLang', 'voices', 'dubLang', 'duck', 'subs',
+    const saved = await chrome.storage.local.get(['uiLanguage', 'rate', 'rates', 'volume', 'lang', 'lastLang', 'voices', 'dubLang', 'duck', 'subs',
       'dubVoices', 'dubVolume']);
     // The stored reader and the popup use a flat object. Keep these public keys across upgrades.
     const reading = { ...(state || {}) };
@@ -22,6 +22,7 @@ const workerSession = (() => {
     const oldRate = saved.rate ?? 1;  // 0.2.x stored one rate for both languages
     const voices = saved.voices ?? {};
     Object.assign(prefs, {
+      uiLanguage: VoiceOnUI.setLanguage(saved.uiLanguage),
       rates: { ru: oldRate, en: oldRate, ...(saved.rates || {}) },
       volume: saved.volume ?? 1, lang: saved.lang ?? 'auto', lastLang: saved.lastLang ?? 'ru', voices,
       // Versions before 0.16 stored video voices with the page-reading voices.

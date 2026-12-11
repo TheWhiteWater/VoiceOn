@@ -80,6 +80,7 @@ code { font: 11px/16px ui-monospace, monospace; overflow-wrap: anywhere; user-se
 .settings-head { gap: 10px; padding: 12px 0; }
 .settings-head h1 { font-size: 19px; }
 #back-to-reader { gap: 2px; padding: 4px 5px 4px 2px; color: var(--muted); font-size: 12px; }
+.interface-language { margin-bottom: 10px; }
 .sections { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
 .sections a { padding: 6px 12px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; }
 .sections a[aria-current="page"] { border-color: var(--ink); color: var(--ink); }

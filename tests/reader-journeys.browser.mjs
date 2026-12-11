@@ -169,10 +169,10 @@ for (const [id, story, failures] of [
     await popup(async read => {
       const result = await readToEnd(read, api);
       assert.equal(result.started, 4 - failures.length);
-      assert.doesNotMatch(result.snippet, /^(?:дочитано до конца|read to the end)(?:[.!]|$)/i,
+      assert.doesNotMatch(result.snippet, /^(?:дочитано до конца|read to the end|finished reading)(?:[.!]|$)/i,
         `After ${result.started}/4 fragments played the reader claimed full completion: ${JSON.stringify(result)}`);
       const feedback = [result.snippet, result.error].join(' ');
-      assert.match(feedback, /пропущ|не удалось|ошибк|частич|не все|skipp|fail|partial|[03]\s*(?:из|of|\/)\s*4/i,
+      assert.match(feedback, failures.length === 1 ? /skipped 1 of 4/i : /could not read the text aloud.*HTTP 503/i,
         'The listener needs visible feedback about missing audio');
       if (failures.length === 1) {
         assert.match(feedback, /\d|один|одна|одно|one/i, 'The partial reading should identify what was missed');

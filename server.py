@@ -54,6 +54,10 @@ def index():
     return Response((ROOT / "test.html").read_bytes(), "text/html; charset=utf-8")
 
 
+def interface_messages():
+    return Response((ROOT / "extension" / "ui.js").read_bytes(), "text/javascript; charset=utf-8")
+
+
 ROUTES = {
     ("GET", "/health"): (reading.health, None),
     ("POST", "/prefetch"): (reading.prefetch, reading.Prefetch),
@@ -75,6 +79,7 @@ ROUTES = {
     ("POST", "/config"): (set_config, Config),
     ("POST", "/synth"): (reading.synth, reading.Synth),
     ("GET", "/"): (index, None),
+    ("GET", "/ui.js"): (interface_messages, None),
 }
 
 

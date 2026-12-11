@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
+  "default_locale": "en",
   "name": "VoiceOn",
-  "version": "0.30.1",
-  "description": "Читает страницы вслух и озвучивает ролики YouTube переводом. Звук создаётся на компьютере. Переводчик выбирает пользователь.",
+  "version": "0.31.0",
+  "description": "__MSG_description__",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "VoiceOn: прочитать страницу",
+    "default_title": "__MSG_actionTitle__",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png"
@@ -39,20 +40,20 @@
         "default": "Alt+Shift+P",
         "linux": "Alt+Shift+V"
       },
-      "description": "Открыть панель VoiceOn"
+      "description": "__MSG_openPopup__"
     },
     "toggle": {
       "suggested_key": {
         "default": "Alt+Shift+R",
         "linux": "Alt+Shift+L"
       },
-      "description": "Читать / пауза"
+      "description": "__MSG_toggleReading__"
     },
     "read-selection": {
       "suggested_key": {
         "default": "Alt+Shift+S"
       },
-      "description": "Озвучить выделенный текст"
+      "description": "__MSG_readSelection__"
     }
   },
   "content_scripts": [
@@ -61,6 +62,7 @@
         "https://www.youtube.com/*"
       ],
       "js": [
+        "ui.js",
         "sync.js",
         "dub.js",
         "dubmenu.js",

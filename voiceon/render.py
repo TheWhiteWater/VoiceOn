@@ -282,11 +282,11 @@ class DubJob:
                             self.write_piece(k, bt.render(bt.edges[k], bt.edges[k + 1] if k + 1 < bt.count else None))
             if not self.done:
                 self.voice_failure = "error"
-                raise RuntimeError("Не удалось озвучить ни одной фразы")
+                raise RuntimeError("Could not voice any of the phrases")
             self.state = "mixing"
             if self.skipped:
                 self.save_recovery(sr)
-                self.error = f"Озвучено фраз: {self.done} из {self.total}"
+                self.error = f"Voiced {self.done} of {self.total} phrases"
             if WHOLE:
                 self.write_track(self.builder.render())
             final_state = "partial" if self.skipped else "ready"

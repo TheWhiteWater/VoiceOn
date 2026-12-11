@@ -4,7 +4,7 @@ function createYouTubePage({ callIn, sleep, report }) {
   const dubCall = (dub, name, ...args) => callIn(dubTarget(dub), '__voiceOnDub', name, args);
 
   function inject(owner) {
-    return chrome.scripting.executeScript({ target: dubTarget(owner), files: ['sync.js', 'dub.js'] });
+    return chrome.scripting.executeScript({ target: dubTarget(owner), files: ['ui.js', 'sync.js', 'dub.js'] });
   }
 
   // The video's captions and YouTube's translation of them, taken in the page (extension/captions.js), or null.

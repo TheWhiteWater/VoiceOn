@@ -76,7 +76,8 @@ def test_missing_english_voices_report_installation_step_without_queueing_russia
     with pytest.raises(reader.HTTPException) as error:
         reader.prefetch(body)
     assert error.value.status_code == 503
-    assert "install.sh" in error.value.detail
+    assert error.value.code == "missingEnglish"
+    assert "English" in error.value.detail and "install.sh" in error.value.detail
     assert not reader.jobs
 
 

@@ -53,13 +53,14 @@ function createWorkerPlatform(service, publish, currentVideo) {
     catch (e) {                                   // "Specified native messaging host not found." and the like
       return { ok: false, missingHost: /not found|forbidden/i.test(e.message), message: e.message };
     }
-    if (!r?.ok) return { ok: false, message: r?.message || 'посредник не ответил' };
+    if (!r?.ok) return { ok: false, message: r?.code === 'installFirst' ? VoiceOnUI.t('installFirst', { folder: r.folder })
+      : VoiceOnUI.format(VoiceOnUI.fromPrevious(r?.message, ['installFirst'])) || VoiceOnUI.t('helperSilent') };
     service.starting = true; service.server = 'loading'; publish(false);
     for (let i = 0; i < 90 && await checkServer() !== 'ok'; i++) await sleep(1000);
     service.starting = false;
     if (service.server !== 'ok') service.server = 'down';
     badge(service.server === 'down'); publish(false);
-    return service.server === 'ok' ? { ok: true } : { ok: false, message: 'сервер не ответил за 90 секунд, смотри logs/server.log' };
+    return service.server === 'ok' ? { ok: true } : { ok: false, message: VoiceOnUI.t('serverTimeout') };
   }
 
   // The error log (docs/spec/video-dub.md, «Журнал ошибок»): every error goes to the server's logs/errors.log with its
@@ -97,7 +98,7 @@ function createWorkerPlatform(service, publish, currentVideo) {
       const data = await r.json();
       return r.ok ? data : { error: data.detail || String(r.status) };
     } catch {
-      return { error: 'Нет ответа от локального сервера' };
+      return { error: VoiceOnUI.t('localUnavailable') };
     }
   }
 

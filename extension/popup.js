@@ -1,4 +1,5 @@
 // VoiceOn popup: a view over the state the service worker keeps. Every control sends one message.
+const { t } = VoiceOnUI;
 const $ = (s) => document.querySelector(s);
 let tabId = null, tabUrl = '', tabTitle = '', onWatch = false;
 
@@ -13,51 +14,42 @@ if (!globalThis.chrome?.runtime?.id) {
       serverVoices: { ru: [...['female, middle-aged', 'female, young adult', 'male, middle-aged', 'male, low pitch', 'male, young adult', 'female, elderly', 'male, elderly'].map((v) => 'omnivoice:' + v), 'aidar', 'baya', 'kseniya', 'eugene', 'xenia'],
         en: ['omnivoice:female, middle-aged', 'omnivoice:male, low pitch', ...Array.from({ length: 118 }, (_, i) => `en_${i}`)] },
       defaultVoices: { ru: 'xenia', en: 'en_0' },
-      title: 'Как устроен локальный синтез речи на CPU и почему он быстрее реального времени',
-      current: 'В 2015 году Netflix выпустил сериал Narcos, а Toyota продала десять миллионов машин. Английские названия сервер переводит в кириллицу сам, расширение об этом не знает.' },
-    done: { status: 'done', server: 'ok', count: 48, index: 47, rate: 1, volume: 0.8, title: 'Как устроен локальный синтез речи на CPU', current: '' },
+      title: 'How local speech synthesis works on a CPU',
+      current: 'VoiceOn reads each paragraph aloud using a voice on your computer. You can pause here and resume when you are ready.' },
+    done: { status: 'done', server: 'ok', count: 48, index: 47, rate: 1, volume: 0.8, title: 'How local speech synthesis works on a CPU', current: '' },
   };
   const dubDemo = { on: true, status: 'waiting', title: 'Lecture 3: Attention', note: '', ahead: 74, need: 180 };
   for (const k of Object.keys(demo)) demo[k].dub = mode === 'dub' ? dubDemo : { on: false };
   demo.dub = { ...demo.idle, dub: dubDemo };
   const demoConfig = { translator: { kind: 'local', base_url: 'http://127.0.0.1:3620/v1', model: 'gemma', has_key: false },
     dub_cache: { limit_gb: 5, used_bytes: 1.3 * 1024 ** 3 } };
-  globalThis.chrome = { runtime: { id: 'demo', sendMessage: async (m) => (m.type === 'get-config' ? demoConfig : demo[mode]), onMessage: { addListener() {} } },
+  globalThis.chrome = { runtime: { id: 'demo', sendMessage: async (m) => {
+    if (m.type === 'get-config') return demoConfig;
+    if (m.type === 'set-ui-language') demo[mode].uiLanguage = m.language;
+    return demo[mode];
+  }, onMessage: { addListener() {} } },
     tabs: { query: async () => [{ id: 1, url: mode === 'watch' ? 'https://www.youtube.com/watch?v=x' : 'https://example.com/' }] } };
   if (mode === 'watch') demo.watch = demo.idle;
 }
 
 const send = (msg) => chrome.runtime.sendMessage({ to: 'bg', ...msg });
 const NAMES = { xenia: 'Xenia', baya: 'Baya', kseniya: 'Kseniya', aidar: 'Aidar', eugene: 'Eugene' };
-// OmniVoice voices are descriptions ("male, low pitch"): shown in Russian, agreeing with the gender
-function omniLabel(desc) {
-  const w = desc.split(',').map((x) => x.trim());
-  const f = w.includes('female');
-  const age = { 'middle-aged': 'средних лет', 'young adult': f ? 'молодая' : 'молодой', elderly: f ? 'пожилая' : 'пожилой',
-    teenager: 'подросток', child: 'ребёнок' };
-  const pitch = { 'low pitch': 'низкий голос', 'high pitch': 'высокий голос', 'very low pitch': 'очень низкий голос',
-    'very high pitch': 'очень высокий голос', 'moderate pitch': 'средний голос' };
-  const parts = [f ? 'Женщина' : (w.includes('male') ? 'Мужчина' : 'Голос')];
-  for (const x of w) if (age[x]) parts.push(age[x]); else if (pitch[x]) parts.push(pitch[x]); else if (x.endsWith('accent')) parts.push(x);
-  const [head, ...rest] = parts;
-  return rest.length ? `${head}, ${rest.join(', ')}` : head;
-}
 function voiceOptions(list) {
   const omni = list.filter((v) => v.startsWith('omnivoice:')), other = list.filter((v) => !v.startsWith('omnivoice:'));
   const group = (label, items, name) => {
     const g = document.createElement('optgroup'); g.label = label;
     items.forEach((v) => g.appendChild(new Option(name(v), v))); return g;
   };
-  return [omni.length && group('OmniVoice', omni, (v) => omniLabel(v.slice(10))),
-    other.length && group('Silero', other, (v) => NAMES[v] || (/^en_\d+$/.test(v) ? `Голос ${Number(v.slice(3)) + 1}` : v))].filter(Boolean);
+  return [omni.length && group('OmniVoice', omni, VoiceOnMenu.voiceName),
+    other.length && group('Silero', other, (v) => NAMES[v] || (/^en_\d+$/.test(v) ? t('voiceNumber', { number: Number(v.slice(3)) + 1 }) : v))].filter(Boolean);
 }
 
-const LANGUAGES = { ru: 'русский', en: 'английский', zh: 'китайский' };
-const rateText = (rate) => `${Number((+rate).toFixed(2)).toLocaleString('ru-RU')}×`;
+const rateText = (rate) => `${Number((+rate).toFixed(2)).toLocaleString(VoiceOnUI.language)}×`;
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const route = () => ({ '#settings': 'video', '#preferences': 'reading' }[location.hash] || 'reader');
 let state = null, voiceKey = '', startingRequest = false;
 let settings = null, loadingSettings = null, nextSettingsTry = 0;
+let refreshSettingsLabels = () => {};
 let focusTranslator = route() === 'video';
 
 function setSlider(id, value, format) {
@@ -68,7 +60,7 @@ function setSlider(id, value, format) {
 
 function renderVoices(s) {
   const list = s.serverVoices || {};
-  const key = JSON.stringify(list);
+  const key = JSON.stringify([VoiceOnUI.language, list]);
   for (const lang of ['ru', 'en']) {
     const options = list[lang] || [];
     const select = $(`#voice-${lang}`);
@@ -87,17 +79,27 @@ function renderVoices(s) {
 
 function render(s) {
   if (!s) return;
+  const previousLanguage = VoiceOnUI.language;
+  VoiceOnUI.setLanguage(s.uiLanguage);
+  if (!state || previousLanguage !== VoiceOnUI.language) {
+    VoiceOnUI.translateDocument(document);
+    $('#ui-language').value = VoiceOnUI.language;
+    refreshSettingsLabels();
+    for (const id of ['start-status', 'cache-error']) $('#' + id).hidden = true;
+    $('#tr-status').textContent = '';
+    $('#config-error').textContent = t('configFailed');
+  }
   state = s;
   const screen = route(), ready = s.server === 'ok';
   const starting = startingRequest || s.starting || s.server === 'loading';
   document.body.dataset.status = s.status;
   document.body.dataset.server = s.server;
-  $('#server-label').textContent = { ok: 'Сервер готов', loading: 'Загрузка голосов', down: 'Нет соединения' }[s.server] || 'Подключение…';
+  $('#server-label').textContent = { ok: t('serverReady'), loading: t('loadingVoices'), down: t('disconnected') }[s.server] || t('connecting');
   $('#notice').hidden = ready || s.server === 'unknown';
-  $('#notice-title').textContent = starting ? 'Подготовка голосов' : 'Сервер не отвечает';
+  $('#notice-title').textContent = starting ? t('preparingVoices') : t('serverDown');
   $('#notice-description').textContent = starting
-    ? 'VoiceOn будет готов к чтению, когда загрузятся модели.'
-    : 'Локальный сервер создаёт голос для страниц и видео.';
+    ? t('waitVoices')
+    : t('localSpeech');
   $('#start').hidden = starting;
   $('#start').disabled = starting;
   $('#setup').hidden = starting;
@@ -116,9 +118,9 @@ function render(s) {
     const link = $(`#${id}`);
     if (screen === name) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   }
-  $('#title').textContent = reading ? (s.title || 'Чтение страницы') : watchIdle ? 'Озвучка видео' : (tabTitle || 'Чтение страницы');
-  const snippet = watchIdle ? 'Откройте VoiceOn в плеере YouTube, рядом с кнопкой субтитров.'
-    : reading ? s.result || s.current || (s.status === 'loading' ? 'Подготовка текста…' : '') : '';
+  $('#title').textContent = reading ? (s.title || t('pageReader')) : watchIdle ? t('videoDubbing') : (tabTitle || t('pageReader'));
+  const snippet = watchIdle ? t('openInPlayer')
+    : reading ? s.result || s.current || (s.status === 'loading' ? t('preparingText') : '') : '';
   $('#snippet').textContent = snippet;
   $('#snippet').hidden = !snippet;
   $('#transport').hidden = $('#playback').hidden = watchIdle;
@@ -126,11 +128,11 @@ function render(s) {
   $('#progress').hidden = !reading || !s.count;
   const frac = s.count ? (s.index + (s.d ? Math.min(1, s.t / s.d) : 0)) / s.count : 0;
   $('#fill').style.width = `${(s.status === 'done' ? 1 : frac) * 100}%`;
-  $('#counter').textContent = `Абзац ${s.index + 1} из ${s.count}`;
+  $('#counter').textContent = t('paragraphOf', { current: s.index + 1, total: s.count });
   $('#clock').textContent = s.d ? `${fmt(s.t)} / ${fmt(s.d)}` : '';
   const playing = s.status === 'playing' || s.status === 'loading';
   $('#play-glyph').setAttribute('href', playing ? '#i-pause' : '#i-play');
-  $('#play-label').textContent = playing ? 'Пауза' : (s.status === 'paused' ? 'Продолжить' : 'Читать страницу');
+  $('#play-label').textContent = playing ? t('pause') : (s.status === 'paused' ? t('resume') : t('readPage'));
   // The offscreen player may already have audio when the local service goes away.
   const cachedPlayback = playing || (s.status === 'paused' && s.playId && !s.stalled);
   $('#play').disabled = watchIdle || (!ready && !cachedPlayback);
@@ -139,9 +141,9 @@ function render(s) {
   $('#next').disabled = !ready || !s.count || s.index >= s.count - 1;
 
   // A speed change on the reader applies to the language currently heard.
-  const lang = LANGUAGES[s.rateLang];
+  const lang = VoiceOnUI.languageName(s.rateLang);
   $('#rate-language').textContent = (s.serverLangs || []).length > 1 && lang ? lang : '';
-  $('#rate').title = lang ? `Скорость чтения · ${lang}` : 'Скорость чтения';
+  $('#rate').title = lang ? t('speedFor', { language: lang }) : t('readingSpeed');
   $('#rate').setAttribute('aria-label', $('#rate').title);
   setSlider('rate', s.rate, rateText);
   setSlider('volume', s.volume, (v) => `${Math.round(v * 100)}%`);
@@ -158,13 +160,13 @@ function renderDub(d) {
   line.hidden = !d?.on || (d.tabId != null && d.tabId !== tabId);
   if (line.hidden) return;
   if (d.voiceUnavailable) {
-    line.textContent = 'Для озвучки видео нужен OmniVoice на GPU (CUDA или ROCm).';
+    line.textContent = t('videoRequiresGPU');
   } else if (d.voiceFailure) {
-    const result = d.voiceFailure === 'partial' ? `Озвучено фраз: ${d.done} из ${d.total}.` : 'Не удалось озвучить видео.';
-    line.textContent = `${result} Повторить можно в меню VoiceOn в плеере.`;
+    const result = d.voiceFailure === 'partial' ? t('phrasesReady', d) : t('voiceoverFailed');
+    line.textContent = t('retryFromMenu', { result });
   } else {
-    line.textContent = d.status === 'waiting' ? d.note || `Готовим озвучку: ${fmt(Math.min(d.ahead || 0, d.need || 0))} из ${fmt(d.need || 180)}.`
-      : d.status === 'paused' ? 'Озвучка на паузе.' : 'Озвучка включена.';
+    line.textContent = d.status === 'waiting' ? d.note || t('preparingProgress', { done: fmt(Math.min(d.ahead || 0, d.need || 0)), total: fmt(d.need || 180) })
+      : d.status === 'paused' ? t('dubPaused') : t('dubOn');
   }
 }
 
@@ -203,7 +205,7 @@ async function init() {
     } else {
       $('#host-missing').hidden = !r?.missingHost;
       $('#start-status').hidden = !!r?.missingHost;
-      $('#start-status').textContent = `Не удалось запустить сервер: ${r?.message || 'нет ответа'}`;
+      $('#start-status').textContent = t('startFailed', { reason: r?.message || t('noReply') });
     }
   };
   for (const lang of ['ru', 'en']) {
@@ -213,6 +215,7 @@ async function init() {
       send({ type: 'set-rate', lang, rate: +e.target.value });
     };
   }
+  $('#ui-language').onchange = (e) => send({ type: 'set-ui-language', language: e.target.value }).then(render);
   $('#reading-language').onchange = (e) => send({ type: 'set-lang', lang: e.target.value }).then(render);
   $('#rate').oninput = (e) => { setSlider('rate', e.target.value, rateText); send({ type: 'set-rate', rate: +e.target.value }); };
   $('#volume').oninput = (e) => { $('#volume-v').textContent = `${Math.round(e.target.value * 100)}%`; send({ type: 'set-volume', volume: +e.target.value }); };
@@ -229,6 +232,7 @@ async function init() {
 async function syncSettings(server) {
   if (server !== 'ok') {
     if (settings || loadingSettings) $('#tr-key').value = '';
+    refreshSettingsLabels = () => {};
     settings = null; loadingSettings = null; nextSettingsTry = 0;
     $('#tr-row').hidden = $('#cache-row').hidden = $('#cache-error').hidden = $('#config-error').hidden = true;
     return;
@@ -241,7 +245,7 @@ async function syncSettings(server) {
   loadingSettings = null;
   if (!result?.translator || !result?.dub_cache) {
     nextSettingsTry = Date.now() + 3000;
-    $('#config-error').textContent = 'Не удалось загрузить настройки. Повторяем подключение…';
+    $('#config-error').textContent = t('configFailed');
     $('#config-error').hidden = false;
     return;
   }
@@ -270,6 +274,7 @@ function endpoint(value) {
 function initTranslator(config) {
   const kind = $('#tr-kind'), address = $('#tr-url'), model = $('#tr-model'), key = $('#tr-key');
   const status = $('#tr-status'), save = $('#tr-save');
+  refreshSettingsLabels = () => { describe(); drawCache(config.dub_cache); };
   let keyOrigin = null;
   const busy = (value) => { for (const control of [kind, address, model, key, save]) control.disabled = value; };
   function describe() {
@@ -277,22 +282,22 @@ function initTranslator(config) {
     const saved = config.translator;
     const sameKey = k === 'openai' && saved.kind === k && saved.has_key && url &&
       url.origin === endpoint(saved.base_url)?.origin;
-    const hints = { claude: 'Текст субтитров получит Anthropic через вашу подписку Claude Code.',
-      groq: 'Текст субтитров получит Groq. Для доступа нужен ключ в Station.',
-      agent: 'Субтитры получит подключённый MCP-агент. Перевод зависит от его настроек.' };
+    const hints = { claude: t('claudeHint'),
+      groq: t('groqHint'),
+      agent: t('agentHint') };
     let hint = hints[k];
     if (k === 'local' || k === 'openai') {
       const loopback = url && /^(localhost|\[::1\]|127\.\d+\.\d+\.\d+)$/.test(url.hostname);
-      hint = !url ? 'Укажите HTTP(S)-адрес сервиса перевода.'
-        : loopback ? 'Субтитры получит переводчик на этом компьютере.'
-        : `Субтитры будут отправлены на ${url.origin}.`;
+      hint = !url ? t('urlHint')
+        : loopback ? t('localHint')
+        : t('remoteHint', { origin: url.origin });
       if (k === 'openai' && saved.kind === k && saved.has_key && !sameKey)
-        hint += ' При смене адреса сохранённый ключ будет удалён. При необходимости введите новый.';
+        hint += ' ' + t('keyRemoved');
     }
     $('#tr-hint').textContent = hint;
     $('#tr-fields').hidden = !(k === 'local' || k === 'openai');
     $('#tr-key-row').hidden = k !== 'openai';
-    key.placeholder = sameKey ? 'Сохранён. Введите новый для замены' : '';
+    key.placeholder = sameKey ? t('savedKey') : '';
   }
   function fill() {
     const saved = config.translator;
@@ -316,35 +321,38 @@ function initTranslator(config) {
   save.onclick = async () => {
     const k = kind.value;
     if (presets[k] && !endpoint(address.value.trim())) {
-      status.textContent = 'Проверьте адрес API.'; address.focus(); return;
+      status.textContent = t('invalidUrl'); address.focus(); return;
     }
     const translator = { kind: k };
     if (presets[k]) Object.assign(translator, { base_url: address.value.trim(), model: model.value.trim() });
     else if (k === config.translator.kind && config.translator.model) translator.model = config.translator.model;
     if (k === 'openai') translator.api_key = key.value.trim();
-    busy(true); status.textContent = 'Сохраняем…';
+    busy(true); status.textContent = t('saving');
     const result = await send({ type: 'set-config', translator }).catch(() => null);
     if (settings !== config) return;
     busy(false);
     if (!result?.translator) {
-      status.textContent = `Не удалось сохранить: ${result?.error || 'нет ответа сервера'}.`;
+      status.textContent = t('saveFailed', { reason: result?.error || t('noServerReply') });
       return;
     }
     config.translator = result.translator;
     kind.value = result.translator.kind;
-    fill(); status.textContent = 'Сохранено';
+    fill(); status.textContent = t('saved');
   };
 }
 
-const gb = (b) => `${(b / 1024 ** 3).toFixed(b < 10 * 1024 ** 3 ? 1 : 0).replace('.', ',')} ГБ`;
+const gb = (amount, digits = 0) => t('gigabytes', { amount: Number(amount).toLocaleString(VoiceOnUI.language,
+  { minimumFractionDigits: digits, maximumFractionDigits: digits }) });
+function drawCache(dc) {
+  const sel = $('#cache-gb');
+  if (![...sel.options].some((o) => +o.value === dc.limit_gb)) sel.add(new Option('', dc.limit_gb));
+  for (const option of sel.options) option.textContent = gb(option.value);
+  sel.value = String(dc.limit_gb);
+  $('#cache-used').textContent = t('cacheUsed', { amount: gb(dc.used_bytes / 1024 ** 3, dc.used_bytes < 10 * 1024 ** 3 ? 1 : 0) });
+}
 function initCache(config) {
   const sel = $('#cache-gb'), error = $('#cache-error');
-  function display(dc) {
-    if (![...sel.options].some((o) => +o.value === dc.limit_gb)) sel.add(new Option(`до ${dc.limit_gb} ГБ`, dc.limit_gb));
-    sel.value = String(dc.limit_gb);
-    $('#cache-used').textContent = `Занято ${gb(dc.used_bytes)}`;
-  }
-  display(config.dub_cache);
+  drawCache(config.dub_cache);
   sel.disabled = false; error.hidden = true; $('#cache-row').hidden = false;
   sel.onchange = async () => {
     const limit = +sel.value;
@@ -353,10 +361,10 @@ function initCache(config) {
     if (settings !== config) return;
     if (result?.dub_cache) config.dub_cache = result.dub_cache;
     else {
-      error.textContent = `Не удалось сохранить лимит кэша: ${result?.error || 'нет ответа сервера'}.`;
+      error.textContent = t('cacheFailed', { reason: result?.error || t('noServerReply') });
       error.hidden = false;
     }
-    display(config.dub_cache);
+    drawCache(config.dub_cache);
     sel.disabled = false;
   };
 }

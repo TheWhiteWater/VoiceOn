@@ -2,6 +2,7 @@
 function createPageReader({ prefs, service, publish, platform }) {
   const { SERVER, callIn, toPlayer, ensureOffscreen, checkServer, badge, report } = platform;
 
+  const { t, msg, format } = VoiceOnUI;
   const PREFETCH = 2;              // paragraphs fetched ahead of the one playing
 
   const idle = () => ({
@@ -28,18 +29,25 @@ function createPageReader({ prefs, service, publish, platform }) {
     await chrome.scripting.insertCSS({ target: { tabId }, files: ['content.css'] });
     await chrome.scripting.executeScript({ target: { tabId }, files: ['vendor/Readability.js', 'content.js'] });
     r = await pageCall(tabId, 'extract');
-    if (!r) throw new Error('скрипт страницы не загрузился');
+    if (!r) throw Object.assign(new Error('Page script unavailable'), { reason: msg('scriptUnavailable') });
     return r.value;
   }
 
+  const restoreReason = (reason) => VoiceOnUI.fromPrevious(reason, ['audioHttp', 'audioFailed', 'scriptUnavailable']);
   function restore(saved) {
     // A pre-0.16 reader session could point to a video.
     if (saved.mode === 'video') delete service.starting;
     reading = saved.mode === 'video' ? idle() : { ...idle(), ...saved };
+    reading.result = VoiceOnUI.fromPrevious(reading.result, ['finished', 'endOfText', 'skipped', 'noSpeech']);
+    reading.error = VoiceOnUI.fromPrevious(reading.error, ['selectFirst', 'noPageText', 'retryReading', 'cannotReadPage',
+      'textRejectedStatus', 'textRejected', 'missingEnglish', 'missingChinese']);
+    if (reading.error?.args?.reason) reading.error.args.reason = restoreReason(reading.error.args.reason);
+    for (const index of Object.keys(reading.failed)) reading.failed[index] = restoreReason(reading.failed[index]);
   }
 
   function view() {
-    return { ...reading, paragraphs: undefined, ids: undefined, langs: undefined, completed: undefined, failed: undefined,
+    return { ...reading, title: reading.mode === 'selection' && reading.title ? t('selectedText') : reading.title,
+      error: format(reading.error), result: format(reading.result), paragraphs: undefined, ids: undefined, langs: undefined, completed: undefined, failed: undefined,
       count: reading.ids.length, current: reading.paragraphs[reading.index] || '', currentLang: reading.langs[reading.index] || '',
       rateLang: rateLang(), rate: rateFor(rateLang()) };
   }
@@ -76,9 +84,9 @@ function createPageReader({ prefs, service, publish, platform }) {
     if (!await begin(tabId, 'page', request)) return;
     let res;
     try { res = await extract(tabId); }
-    catch (e) { if (request === readRequest) fail('На этой странице читать нельзя: ' + (e.message || e)); return; }
+    catch (e) { if (request === readRequest) fail(msg('cannotReadPage', { reason: e.reason || e.message || String(e) })); return; }
     if (request !== readRequest) return;
-    if (!res || !res.paragraphs.length) return fail('На странице не нашлось текста для чтения.');
+    if (!res || !res.paragraphs.length) return fail(msg('noPageText'));
     reading.pageUrl = res.url || '';
     // a block holding an English original and its Russian translation is read as two paragraphs, one voice
     // each; blockOf[i] is the page block paragraph i came from (highlight and alt+click go by block).
@@ -108,13 +116,13 @@ function createPageReader({ prefs, service, publish, platform }) {
       .flatMap((p) => splitByScript(p));
     if (requestAtSelection !== readRequest || selection !== selectionRequest) return;
     if (!paragraphs.length) {
-      reading.error = 'Выделите текст на странице и нажмите «Читать выделенное».';
+      reading.error = msg('selectFirst');
       publish();
       return;
     }
     if (!await begin(tabId, 'selection', ++readRequest)) return;
     reading.pageUrl = foundUrl;
-    await speak('Выделенный текст', paragraphs, hint);
+    await speak('Selected text', paragraphs, hint);
   }
 
   // Queue the paragraphs on the server (it picks the language of each) and play from `from`.
@@ -131,8 +139,10 @@ function createPageReader({ prefs, service, publish, platform }) {
       if (!r.ok) {
         const error = await r.json().catch(() => null);
         if (reading === state && pendingPrefetch === pending) {
-          fail(typeof error?.detail === 'string' ? error.detail : `Сервер не принял текст (HTTP ${r.status}).`,
-            `Ошибка подготовки чтения (HTTP ${r.status}).`);
+          const known = ['missingEnglish', 'missingChinese'];
+          const detail = known.includes(error?.code) ? msg(error.code) : VoiceOnUI.fromPrevious(error?.detail, known);
+          fail(detail || msg('textRejectedStatus', { status: r.status }),
+            `Could not prepare reading (HTTP ${r.status}).`);
         }
         return;
       }
@@ -142,7 +152,7 @@ function createPageReader({ prefs, service, publish, platform }) {
     } catch (e) {
       if (reading === state && pendingPrefetch === pending) {
         service.server = 'down';
-        fail('Сервер не принял текст: ' + e.message, 'Не удалось получить ответ на запрос чтения.');
+        fail(msg('textRejected', { reason: e.message }), 'No response to the reading request.');
       }
       return;
     } finally { if (pendingPrefetch === pending) pendingPrefetch = null; }
@@ -162,9 +172,9 @@ function createPageReader({ prefs, service, publish, platform }) {
 
   const readingActive = () => reading.paragraphs.length && ['loading', 'playing', 'paused'].includes(reading.status);
 
-  function fail(msg, diagnostic = 'Не удалось начать чтение.') {
+  function fail(message, diagnostic = 'Could not start reading.') {
     report('reading', diagnostic);
-    reading.status = 'error'; reading.error = msg; publish();
+    reading.status = 'error'; reading.error = message; publish();
   }
 
   async function playIndex(i, offset = 0) {
@@ -187,14 +197,14 @@ function createPageReader({ prefs, service, publish, platform }) {
     const skipped = Object.values(reading.failed);
     if (skipped.length && !reading.completed.length) {
       reading.status = 'error';
-      reading.result = 'Не удалось озвучить текст.';
-      reading.error = `Причина: ${skipped.at(-1)}. Повторите чтение после восстановления сервера.`;
+      reading.result = msg('noSpeech');
+      reading.error = msg('retryReading', { reason: skipped.at(-1) });
     } else if (skipped.length) {
       reading.status = 'partial';
-      reading.result = `Чтение завершено. Пропущено из-за ошибки: ${skipped.length} из ${reading.ids.length}.`;
+      reading.result = msg('skipped', { count: skipped.length, total: reading.ids.length });
     } else {
       reading.status = 'done';
-      reading.result = reading.completed.length === reading.ids.length ? 'Дочитано до конца.' : 'Достигнут конец текста.';
+      reading.result = reading.completed.length === reading.ids.length ? msg('finished') : msg('endOfText');
     }
     reading.playId = null; reading.offset = 0; publish();
     toTab({ type: 'clear' }).catch(() => {});
@@ -304,9 +314,9 @@ function createPageReader({ prefs, service, publish, platform }) {
       case 'player-error': {
         // Synthesizer errors can quote the source paragraph. Only persist a diagnostic we control.
         const reason = Number.isInteger(msg.status) && msg.status > 0
-          ? `сервер не отдал звук (HTTP ${msg.status})` : 'не удалось загрузить или воспроизвести аудио';
+          ? VoiceOnUI.msg('audioHttp', { status: msg.status }) : VoiceOnUI.msg('audioFailed');
         if (!reading.completed.includes(reading.index)) reading.failed[reading.index] = reason;
-        report('reading', `Абзац ${reading.index + 1}: ${reason}.`);
+        report('reading', `Paragraph ${reading.index + 1}: ${format(reason)}.`);
         await playIndex(reading.index + 1);
         break;
       }

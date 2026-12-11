@@ -173,3 +173,31 @@ test('K07 a pending selection cannot start speaking after its source tab has clo
   assert.equal((await readState(bench)).status, 'idle');
   assert.ok(!bench.player.some(m => m.type === 'play'));
 });
+
+
+test('upgrading and switching the interface preserves the article and speech preferences', async () => {
+  const bench = new Bench();
+  await readState(bench);
+  bench.local.uiLanguage = 'invalid';
+  bench.local.lang = 'en';
+  bench.local.dubLang = 'zh';
+  bench.session.state = { status: 'partial', mode: 'page', title: 'Дочитано до конца.',
+    ids: ['a', 'b'], paragraphs: ['Выделенный текст', 'Second.'], completed: [0],
+    result: 'Чтение завершено. Пропущено из-за ошибки: 1 из 2.', failed: { 1: 'сервер не отдал звук (HTTP 503)' } };
+  bench.boot();
+  const upgraded = await readState(bench);
+  assert.equal(upgraded.uiLanguage, 'en');
+  assert.match(upgraded.result, /Skipped 1 of 2/);
+  assert.equal(upgraded.title, 'Дочитано до конца.');
+  assert.equal(upgraded.current, 'Выделенный текст');
+  const ru = await bench.fromPopup({ type: 'set-ui-language', language: 'ru' });
+  assert.equal(ru.result, 'Чтение завершено. Пропущено из-за ошибки: 1 из 2.');
+  assert.equal(ru.lang, 'en');
+  assert.equal(ru.dubLang, 'zh');
+  assert.equal(bench.menus['read-selection'], 'Озвучить выделенное');
+  assert.match(bench.actionTitle, /прочитать/);
+  const invalid = await bench.fromPopup({ type: 'set-ui-language', language: 'fr' });
+  assert.equal(invalid.uiLanguage, 'ru');
+  bench.boot();
+  assert.equal((await readState(bench)).uiLanguage, 'ru');
+});

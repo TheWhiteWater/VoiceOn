@@ -32,7 +32,7 @@ export async function eventually(read, reason) {
   throw new Error(reason);
 }
 
-export async function launchVoiceOn(t, { online = true } = {}) {
+export async function launchVoiceOn(t, { online = true, locale = 'en-US' } = {}) {
   const api = { online, ready: true, rejectWrites: false, writes: [], configReads: 0, prepares: [], dubResults: [], reads: [], failAudioIds: new Set(), translator: {
     kind: 'local', model: 'test-model', base_url: 'http://127.0.0.1:3620/v1', has_key: false,
   }, cache: { limit_gb: 5, used_bytes: 0 } };
@@ -101,6 +101,7 @@ export async function launchVoiceOn(t, { online = true } = {}) {
     finally { await new Promise(resolve => proxy.close(resolve)); }
   });
   context = await chromium.launchPersistentContext('', {
+    locale,
     channel: 'chromium', executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
     headless: true, viewport: { width: 320, height: 540 },
     proxy: { server: 'http://127.0.0.1:' + proxy.address().port, bypass: '<-loopback>' },

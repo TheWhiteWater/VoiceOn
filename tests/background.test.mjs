@@ -27,9 +27,9 @@ test('start: the video waits with a note until 3 minutes from the playhead are v
   await on(b);
   await b.until(() => b.video.paused, 'held');
   assert.equal(await status(b), 'waiting');
-  await b.until(() => /Готовлю озвучку/.test(b.note()), `a stage note: "${b.note()}"`);
+  await b.until(() => /Preparing voice-over|Retrieving captions|Translating captions|Generating speech/.test(b.note()), `a stage note: "${b.note()}"`);
   ready = range(0, 5);                               // 2:30
-  await b.until(() => /Ждём озвучку: озвучено 2:30 из 3:00/.test(b.note()), `progress: "${b.note()}"`);
+  await b.until(() => /Waiting for voice-over: 2:30 of 3:00 ready/.test(b.note()), `progress: "${b.note()}"`);
   await b.settle(50);
   assert.equal(b.video.paused, true, '2:30 is not enough');
   ready = range(0, 6);
@@ -51,7 +51,7 @@ test('start: with less than 3 minutes of speech left, all of it is waited for', 
   let ready = [17];
   const b = new Bench(slowServer(() => ready)); watching(b, 520);
   await on(b);
-  await b.until(() => /озвучено 0:20 из 1:20/.test(b.note()), `note: "${b.note()}"`);   // 520 -> 600, voiced to 540
+  await b.until(() => /0:20 of 1:20 ready/.test(b.note()), `note: "${b.note()}"`);   // 520 -> 600, voiced to 540
   assert.equal(b.video.paused, true);
   ready = [17, 18, 19];
   await b.until(() => !b.video.paused, 'plays');
@@ -72,7 +72,7 @@ test('playing a completed dub tells the cache which film is still in use', async
 test('start: play pressed while waiting is undone, the video waits on', async () => {
   const b = new Bench(slowServer(range(0, 2))); watching(b);
   await on(b);
-  await b.until(() => /Ждём озвучку/.test(b.note()), 'waiting');
+  await b.until(() => /Waiting for voice-over/.test(b.note()), 'waiting');
   b.video.play();
   assert.equal(b.video.paused, true, 'paused again at once');
   assert.equal(await status(b), 'waiting');
@@ -83,10 +83,10 @@ test('start: a seek while waiting waits from the new place, and the server voice
   const s = slowServer(() => ready);
   const b = new Bench(s); watching(b);
   await on(b);
-  await b.until(() => /Ждём озвучку/.test(b.note()), 'waiting');
+  await b.until(() => /Waiting for voice-over/.test(b.note()), 'waiting');
   b.video.seek(300); b.tickPage();
   await b.until(() => s.positions.some((p) => p.t === 300), 'the server is told');
-  await b.until(() => /озвучено 0:00 из 3:00/.test(b.note()), `note: "${b.note()}"`);
+  await b.until(() => /0:00 of 3:00 ready/.test(b.note()), `note: "${b.note()}"`);
   ready = range(10, 16);
   await b.until(() => !b.video.paused, 'plays from 5:00');
   assert.equal(b.video.currentTime, 300);
@@ -132,7 +132,7 @@ test('watching: a seek to where less than 3 minutes are voiced waits there and g
   b.video.seek(150);                                 // voiced to 4:00: 1:30 ahead
   assert.equal(b.video.paused, true, 'paused at once');
   assert.equal(b.video.currentTime, 150, 'not sent back');
-  await b.until(() => /озвучено 1:30 из 3:00/.test(b.note()), `note: "${b.note()}"`);
+  await b.until(() => /1:30 of 3:00 ready/.test(b.note()), `note: "${b.note()}"`);
   b.tickPage();
   await b.until(() => s.positions.some((p) => p.t === 150), 'the server is told');
   ready = range(0, 11);
@@ -147,7 +147,7 @@ test('watching: YouTube pausing the video itself during a jump does not end the 
   await b.until(() => !b.video.paused, 'playing');
   const v = b.video;                                 // as YouTube's seekTo on a live page: seeking, its own pause, seeked
   v.currentTime = 150; v.seeking = true; v.emit('seeking'); v.pause(); v.seeking = false; v.emit('seeked');
-  await b.until(() => /озвучено 1:30 из 3:00/.test(b.note()), `waiting with a note: "${b.note()}"`);
+  await b.until(() => /1:30 of 3:00 ready/.test(b.note()), `waiting with a note: "${b.note()}"`);
   ready = range(0, 11);
   await b.until(() => !b.video.paused, 'goes on by itself');
 });
@@ -159,7 +159,7 @@ test('watching: a jump is held from its start, before the video has loaded the n
   const v = b.video;                                 // seeking to a place YouTube is still loading: no seeked yet
   v.currentTime = 150; v.seeking = true; v.emit('seeking');
   assert.equal(v.paused, true, 'paused while it loads, no original sound in between');
-  await b.until(() => /озвучено 1:30 из 3:00/.test(b.note()), `waiting with a note: "${b.note()}"`);
+  await b.until(() => /1:30 of 3:00 ready/.test(b.note()), `waiting with a note: "${b.note()}"`);
 });
 
 test('start: YouTube pausing the video itself while it waits (no click or key) does not end the waiting', async () => {
@@ -167,7 +167,7 @@ test('start: YouTube pausing the video itself while it waits (no click or key) d
   const s = slowServer(() => ready);
   const b = new Bench(s); watching(b);
   await on(b);
-  await b.until(() => /Ждём озвучку/.test(b.note()), `waiting: "${b.note()}"`);
+  await b.until(() => /Waiting for voice-over/.test(b.note()), `waiting: "${b.note()}"`);
   b.nav.userActivation.isActive = false;             // as YouTube's own play and pause while the page loads
   const v = b.video;                                 // play() and pause() both done before their events are handled
   v.paused = true; v.emit('play'); v.emit('pause');
@@ -183,7 +183,7 @@ test('watching: the playhead reaching the part not voiced yet waits there', asyn
   await b.until(() => !b.video.paused, 'playing');
   b.video.currentTime = 181; b.video.emit('timeupdate');
   assert.equal(b.video.paused, true);
-  await b.until(() => /Ждём озвучку/.test(b.note()), 'note');
+  await b.until(() => /Waiting for voice-over/.test(b.note()), 'note');
   ready = range(0, 13);
   await b.until(() => !b.video.paused, 'goes on');
 });
@@ -280,7 +280,7 @@ test('failures: a failed job keeps the dub on, says so, and is made again', asyn
   const s = new FakeServer(); s.failWith = 'RuntimeError: CUDA out of memory';
   const b = new Bench(s);
   await on(b);
-  await b.until(() => /Сбой озвучки, пробую снова/.test(b.note()), `note: "${b.note()}"`);
+  await b.until(() => /Voice-over failed. Retrying/.test(b.note()), `note: "${b.note()}"`);
   await b.until(() => s.prepares.length >= 2, 'asked again');
   assert.equal((await b.state()).on, true, 'still on');
   assert.equal(b.video.paused, true, 'still waiting');
@@ -295,7 +295,7 @@ test('failures: a server away for long is waited for with a note, the dub goes o
   await on(b);
   await b.until(async () => (await b.state()).prep?.state === 'translating', 'translating');
   s.up = false;
-  await b.until(() => /Нет связи с сервером озвучки/.test(b.note()), `note: "${b.note()}"`);
+  await b.until(() => /Waiting for the voice-over server/.test(b.note()), `note: "${b.note()}"`);
   await b.settle(300);
   assert.equal((await b.state()).on, true, 'still on after a long time');
   s.up = true;
@@ -560,7 +560,7 @@ test('tabs: a reloaded extension puts its page scripts into the YouTube pages al
   for (const f of b.installed) f({ reason: 'update' });
   await b.settle(20);
   const files = b.injected.filter(([tab]) => tab === 7).map(([, f]) => f);
-  assert.ok(files.includes('sync.js') && files.includes('dub.js') && files.includes('yt.js'), `injected: ${files}`);
+  assert.ok(files[0] === 'ui.js' && files.includes('sync.js') && files.includes('dub.js') && files.includes('yt.js'), `injected: ${files}`);
 });
 
 // ---- two tools: reading pages and dubbing videos never touch each other ----------------------------------------
@@ -580,7 +580,7 @@ test('the popup reads the current selection and an empty selection preserves pla
   const after = await read();
   assert.equal(after.status, 'playing');
   assert.equal(after.playId, reading.playId);
-  assert.match(after.error, /выделите текст/i);
+  assert.match(after.error, /select some text/i);
   assert.equal(b.player.length, before);
   assert.equal(b.server.reads, 1);
 });
@@ -797,8 +797,8 @@ test('captions: with these captions already on screen the player is made to ask 
 
 test('the panel says whose translation is heard', async () => {
   // 0.21 («Маршруты»): YouTube's own translation, or our translator's; captions in the language to hear need none
-  for (const [route, note] of [['youtube', 'zh, автосубтитры · перевод YouTube'], ['translator', 'zh, автосубтитры · свой перевод'],
-    ['captions', 'zh, автосубтитры']]) {
+  for (const [route, note] of [['youtube', 'Chinese, auto-generated captions · YouTube translation'], ['translator', 'Chinese, auto-generated captions · Configured translator'],
+    ['captions', 'Chinese, auto-generated captions']]) {
     const s = new FakeServer({ ready: true, route });
     const b = new Bench(s);
     await on(b);
@@ -900,7 +900,7 @@ test('whole: the video waits with the voiced share until the whole dub is made, 
   const b = new Bench(s); watching(b, 40);
   await on(b);
   await b.until(() => b.video.paused, 'held');
-  await b.until(() => /Озвучиваю: \d+%/.test(b.note()), `the share voiced: "${b.note()}"`);
+  await b.until(() => /Generating speech: \d+%/.test(b.note()), `the share voiced: "${b.note()}"`);
   await b.until(() => !b.video.paused, 'plays once the whole dub is made');
   assert.equal(b.note(), '');
   assert.ok(!opened(b), 'no pieces');

@@ -121,6 +121,7 @@
   const svg = (name, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${name === 'voice' ? VOICE : ICON[name]}</svg>`;
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const M = window.VoiceOnMenu;
+  const { t, msg, format } = VoiceOnUI;
 
   let btn, fab, tip, panel, page = 'main', drawn = '', timer, state = {}, misses = 0;
   let copied = null;                                      // 0.29: what the last copy of the captions said, for this video
@@ -229,6 +230,7 @@
   function showTip(el, inPlayer) {
     hideTip();
     tip = document.createElement('div'); tip.id = 'voiceon-tip';
+    tip.lang = VoiceOnUI.language;
     tip.innerHTML = tipText(state);
     const host = inPlayer ? player() : document.body;
     if (!host) return;
@@ -264,7 +266,7 @@
     page = 'main';
     panel = document.createElement('div');
     drawn = '';
-    panel.id = 'voiceon-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Озвучка VoiceOn');
+    panel.id = 'voiceon-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', t('menuTitle'));
     btn.setAttribute('aria-expanded', 'true');
     btn.setAttribute('aria-controls', panel.id);
     // the player must not see what happens here: a double click is full screen, space is pause, arrows seek
@@ -321,21 +323,21 @@
   }
 
   function voiceFailureMessage(s) {
-    if (s.voiceUnavailable) return 'Для озвучки видео установите OmniVoice на компьютере с GPU (CUDA или ROCm). Чтение страниц доступно на CPU.';
-    if (s.voiceFailure === 'partial') return `Озвучено фраз: ${s.done} из ${s.total}. В части фраз озвучки нет.`;
-    if (s.voiceFailure === 'error') return 'Не удалось озвучить видео. Чтобы продолжить с исходным звуком, выключите озвучку.';
+    if (s.voiceUnavailable) return t('gpuHint');
+    if (s.voiceFailure === 'partial') return t('partialDub', s);
+    if (s.voiceFailure === 'error') return t('failedDub');
     return '';
   }
   function statusLine(s) {
     const failure = voiceFailureMessage(s);
     if (failure) return `<div class="status err">${esc(failure)}` +
-      '<button class="retry" type="button" data-act="retry">Повторить озвучку</button></div>';
+      `<button class="retry" type="button" data-act="retry">${t('retryDub')}</button></div>`;
     const v = view(s);
-    if (v === 'error') return `<div class="status err">${esc('Сервер VoiceOn не отвечает. Запустите его из панели расширения.')}</div>`;
+    if (v === 'error') return `<div class="status err">${esc(t('serverOfflineTitle') + '. ' + t('startFromPopup'))}</div>`;
     if (v === 'preparing' || v === 'waiting') {
       if (s.note) return `<div class="status">${esc(s.note)}</div>`;
       const frac = s.need ? Math.min(1, s.ahead / s.need) : 0.03;
-      return `<div class="status">${esc(`Ждём озвучку: озвучено ${clock(Math.min(s.ahead, s.need))} из ${clock(s.need || 180)}, видео продолжит само`)}` +
+      return `<div class="status">${esc(buffered(s) + '. ' + t('autoResume'))}` +
         `<div class="progress"><i style="width:${(Math.max(0.03, frac) * 100).toFixed(1)}%"></i></div></div>`;
     }
     if (v === 'playing' || v === 'paused') {
@@ -343,10 +345,10 @@
       if (p.state && p.state !== 'ready' && p.edges?.length) {   // watched while the rest is made (version 6)
         const all = p.edges.at(-1) || 0, done = voicedSeconds(p);
         const frac = all ? Math.min(1, done / all) : 0;
-        const what = `Озвучено ${clock(done)} из ${clock(all)}, остальное готовится`;
+        const what = t('voicedProgress', { done: clock(done), total: clock(all) });
         return `<div class="status">${esc(what)}<div class="progress"><i style="width:${(frac * 100).toFixed(1)}%"></i></div></div>`;
       }
-      const c = s.captions ? `Из: ${s.captions}` : '';
+      const c = s.captions ? t('captionOrigin', { source: s.captions }) : '';
       return c ? `<div class="status">${esc(c)}</div>` : '';
     }
     return '';
@@ -371,7 +373,7 @@
     panel.querySelector(`[data-page="${from}"]`)?.focus();
   }
   function heading(title) {
-    const destination = page === 'source' ? 'К настройкам субтитров' : 'В меню озвучки';
+    const destination = page === 'source' ? t('backCaptions') : t('backVoiceover');
     return `<button class="head" type="button" data-act="back" aria-label="${destination}">${svg('back', '')}<span>${title}</span></button>`;
   }
   function list(title, options, current) {
@@ -379,30 +381,37 @@
       options.map((o) => `<button class="row opt" type="button" role="menuitemradio" data-pick="${esc(o.value)}" aria-checked="${o.value === current}">` +
         `${svg('tick', 'tick')}<span class="label">${esc(o.label)}${o.hint ? `<small>${esc(o.hint)}</small>` : ''}</span></button>`).join('') + '</div>';
   }
+  function copyStatus(result) {
+    if (result.words == null) return format(result.message);
+    return t('copied', { name: M.trackName(result.code, result.name, result.auto), words: VoiceOnUI.wordCount(result.words) });
+  }
   function drawPanel(focus = false) {
     if (!panel) return;
+    const languageChanged = panel.lang !== VoiceOnUI.language;
+    panel.lang = VoiceOnUI.language;
+    panel.setAttribute('aria-label', t('menuTitle'));
     const s = state, on = ['preparing', 'waiting', 'playing', 'paused'].includes(view(s));
     const langLabel = M.LANGS.find((l) => l.value === dubLang())?.label;
     let html;
-    if (page === 'lang') html = list('Перевод на', M.LANGS, dubLang());
-    else if (page === 'source') html = list('Источник для ролика', M.sourceOptions(tracks.tracks), sourceNow());
-    else if (page === 'voice') html = list('Голос', voiceList().map((v) => ({ value: v, label: M.voiceName(v) })), voiceNow());
-    else if (page === 'subtitles') html = heading('Субтитры') +
-      choose('source', 'Источник для ролика', M.sourceLabel(sourceNow(), tracks.tracks)) +
-      `<button class="row" type="button" data-act="copy">${svg('copy')}<span class="label">Копировать субтитры</span></button>` +
-      (copied?.video === videoId() ? `<div class="copied" role="status">${esc(copied.text)}</div>` : '');
+    if (page === 'lang') html = list(t('translateTo'), M.LANGS, dubLang());
+    else if (page === 'source') html = list(t('subtitleSource'), M.sourceOptions(tracks.tracks), sourceNow());
+    else if (page === 'voice') html = list(t('voice'), voiceList().map((v) => ({ value: v, label: M.voiceName(v) })), voiceNow());
+    else if (page === 'subtitles') html = heading(t('subtitles')) +
+      choose('source', t('subtitleSource'), M.sourceLabel(sourceNow(), tracks.tracks)) +
+      `<button class="row" type="button" data-act="copy">${svg('copy')}<span class="label">${t('copyCaptions')}</span></button>` +
+      (copied?.video === videoId() ? `<div class="copied" role="status">${esc(copyStatus(copied))}</div>` : '');
     else html = `<button class="row" type="button" role="switch" data-act="switch" aria-checked="${on}">${svg('voice')}` +
-        `<span class="label">Озвучка</span><span class="switch"></span></button>${statusLine(s)}<div class="sep"></div>` +
-        choose('lang', 'Перевод на', langLabel) + choose('voice', 'Голос', M.voiceName(voiceNow())) +
+        `<span class="label">${t('voiceover')}</span><span class="switch"></span></button>${statusLine(s)}<div class="sep"></div>` +
+        choose('lang', t('translateTo'), langLabel) + choose('voice', t('voice'), M.voiceName(voiceNow())) +
         `<div class="subtitle-row"><button class="row" type="button" role="switch" data-act="subs" aria-checked="${s.subs !== false}">${svg('captions')}` +
-        `<span class="label">Субтитры перевода</span><span class="switch"></span></button>` +
-        `<button class="row more" type="button" data-page="subtitles" aria-label="Настройки субтитров" title="Настройки субтитров">${svg('chev', '')}</button></div>` +
+        `<span class="label">${t('translatedCaptions')}</span><span class="switch"></span></button>` +
+        `<button class="row more" type="button" data-page="subtitles" aria-label="${t('captionSettings')}" title="${t('captionSettings')}">${svg('chev', '')}</button></div>` +
         '<div class="sep"></div>' +
-        slider('volume', 'loud', 'Громкость озвучки', s.volume ?? 1) + slider('duck', 'quiet', 'Звук ролика', s.duck ?? 0.2) +
-        `<div class="sep"></div><button class="row" type="button" data-act="settings">${svg('gear')}<span class="label">Переводчик и хранение</span></button>`;
+        slider('volume', 'loud', t('voiceVolume'), s.volume ?? 1) + slider('duck', 'quiet', t('originalVolume'), s.duck ?? 0.2) +
+        `<div class="sep"></div><button class="row" type="button" data-act="settings">${svg('gear')}<span class="label">${t('translatorStorage')}</span></button>`;
     const active = document.activeElement;
     const keep = panel.contains(active) && Object.entries(active.dataset).find(([key]) => ['page', 'act', 'set', 'pick'].includes(key));
-    if (!focus && active?.type === 'range' && panel.contains(active)) {   // dragging a slider: only the status changes
+    if (!focus && !languageChanged && active?.type === 'range' && panel.contains(active)) {   // dragging a slider: only the status changes
       const st = panel.querySelector('.status'), fresh = statusLine(s);
       if (st) st.outerHTML = fresh || ''; else if (fresh) panel.querySelector('.sep')?.insertAdjacentHTML('beforebegin', fresh);
       panel.querySelector('[data-act="switch"]')?.setAttribute('aria-checked', String(on));
@@ -439,28 +448,27 @@
     }
   }
   // 0.29: the captions the dub would take, as text, into the clipboard (docs/spec/video-dub.md)
-  const wordsRu = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'слово' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'слова' : 'слов'}`;
   async function writeClipboard(text) {
     try { await navigator.clipboard.writeText(text); return; } catch { /* the page lost focus or the click is too old */ }
     const ta = document.createElement('textarea');
     ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
     document.body.appendChild(ta); ta.select();
     const ok = document.execCommand('copy'); ta.remove();
-    if (!ok) throw new Error('браузер не дал записать в буфер');
+    if (!ok) throw Object.assign(new Error('Clipboard access denied'), { reason: msg('clipboardDenied') });
   }
   async function copyCaptions() {
     const video = videoId();
-    copied = { video, text: 'Беру субтитры со страницы…' }; drawPanel();
+    copied = { video, message: msg('copying') }; drawPanel();
     const r = await send({ type: 'dub-copy', video });
     if (r?.text) {
       const name = tracks.tracks.find((t) => t.code === r.language && t.auto === r.auto)?.name || r.language;
       try {
         await writeClipboard(r.text);
-        copied = { video, text: `Скопировано: ${name}${r.auto && !/auto/i.test(name) ? ', автосубтитры' : ''}, ${wordsRu(r.words)}` };
-      } catch (e) { copied = { video, text: `Не скопировано: ${e.message || e}` }; }
-    } else if (r?.error) copied = { video, text: 'Не получилось взять субтитры со страницы, нажмите ещё раз' };
-    else if (r?.whisper) copied = { video, text: 'Источник текста — «Распознать речь»: субтитров для копирования нет' };
-    else copied = { video, text: r ? 'У этого видео нет субтитров' : 'Расширение не ответило, попробуйте ещё раз' };
+        copied = { video, code: r.language, name, auto: r.auto, words: r.words };
+      } catch (e) { copied = { video, message: msg('copyFailed', { reason: e.reason || e.message || String(e) }) }; }
+    } else if (r?.error) copied = { video, message: msg('readCaptionsFailed') };
+    else if (r?.whisper) copied = { video, message: msg('noCopyWhisper') };
+    else copied = { video, message: r ? msg('noCaptions') : msg('extensionSilent') };
     drawPanel();
   }
   function onPanelInput(e) {
@@ -479,27 +487,34 @@
     if (s.status === 'waiting') return s.prep?.edges?.length ? 'waiting' : 'preparing';
     return s.status === 'paused' ? 'paused' : 'playing';
   }
+  function buffered(s) {
+    return t('buffered', { done: clock(Math.min(s.ahead || 0, s.need || 0)), total: clock(s.need || 180) });
+  }
   function tipText(s) {
-    const v = view(s), lang = { ru: 'русский', en: 'английский', zh: 'китайский' }[['en', 'zh'].includes(s.dubLang) ? s.dubLang : 'ru'];
+    const tip = (title, detail) => esc(t(title)) + '<small>' + esc(detail) + '</small>';
     const failure = voiceFailureMessage(s);
-    if (failure) return `Озвучка VoiceOn<small>${esc(failure)}</small>`;
-    if (v === 'idle') return `Озвучка VoiceOn<small>Перевод на ${lang}. Для облачного перевода субтитры получит выбранный сервис.</small>`;
-    if (v === 'error') return 'Сервер VoiceOn не отвечает<small>Запустите его из панели расширения</small>';
-    if (v === 'preparing') return `Готовлю озвучку<small>${esc(s.note || 'видео продолжит само, когда будут готовы 3 минуты')}</small>`;
-    if (v === 'waiting') return `Ждём озвучку<small>${esc(s.note || `озвучено ${clock(Math.min(s.ahead, s.need))} из ${clock(s.need || 180)}, видео продолжит само`)}</small>`;
+    if (failure) return tip('menuTitle', failure);
+    switch (view(s)) {
+      case 'idle': return tip('menuTitle', t('cloudTip', { language: VoiceOnUI.languageName(s.dubLang || 'ru') }));
+      case 'error': return tip('serverOfflineTitle', t('startFromPopup'));
+      case 'preparing': return tip('preparingDub', s.note || t('autoResume'));
+      case 'waiting': return tip('waitingDub', s.note || buffered(s));
+    }
     const p = s.prep || {};
     if (p.state && p.state !== 'ready' && p.edges?.length)
-      return `Озвучка включена<small>Озвучено ${clock(voicedSeconds(p))} из ${clock(p.edges.at(-1))}, остальное готовится; без озвучки видео не играет</small>`;
-    return 'Озвучка включена<small>Пауза и перемотка — кнопками плеера, озвучка следует за видео</small>';
+      return tip('dubOn', t('voicedProgress', { done: clock(voicedSeconds(p)), total: clock(p.edges.at(-1)) }));
+    return tip('dubOn', t('playerControlHint'));
   }
   function render(s) {
     state = s || {};
+    VoiceOnUI.setLanguage(state.uiLanguage);
     const v = view(state);
     const p = state.prep, frac = v === 'preparing' ? (p?.total ? Math.max(0.04, p.done / p.total) : 0.04)
       : v === 'waiting' && state.need ? Math.max(0.04, Math.min(1, state.ahead / state.need)) : 0.25;
     const label = tipText(state).replace(/<small>/g, '. ').replace(/<[^>]+>/g, '');
     for (const el of [btn, fab]) {
       if (!el?.isConnected) continue;
+      el.lang = VoiceOnUI.language;
       el.dataset.state = s?.voiceFailure === 'error' ? 'error' : v;
       el.toggleAttribute('data-partial', s?.voiceFailure === 'partial');
       el.setAttribute('aria-label', label);
@@ -508,7 +523,7 @@
       const len = el === btn ? BC : C;
       bar?.setAttribute('stroke-dashoffset', String(len * (1 - frac)));
     }
-    if (tip) tip.innerHTML = tipText(state);
+    if (tip) { tip.lang = VoiceOnUI.language; tip.innerHTML = tipText(state); }
     if (panel) drawPanel();
   }
 

@@ -14,9 +14,9 @@ ALLOWED_ORIGIN = re.compile(r"^(chrome-extension://[a-p]{32}|moz-extension://[-0
 
 
 class HTTPException(Exception):
-    def __init__(self, status, detail):
+    def __init__(self, status, detail, code=None):
         super().__init__(detail)
-        self.status_code, self.detail = status, detail
+        self.status_code, self.detail, self.code = status, detail, code
 
 
 class Response:
@@ -106,7 +106,10 @@ class RequestHandler(LoopbackRequestHandler):
             else:
                 self.send(200, json.dumps(result, ensure_ascii=False).encode(), "application/json")
         except HTTPException as e:
-            self.send(e.status_code, json.dumps({"detail": e.detail}, ensure_ascii=False).encode(), "application/json")
+            body = {"detail": e.detail}
+            if e.code:
+                body["code"] = e.code
+            self.send(e.status_code, json.dumps(body, ensure_ascii=False).encode(), "application/json")
         except (BrokenPipeError, ConnectionResetError):
             pass                            # the player went away mid-answer (skip, stop)
         except Exception as e:

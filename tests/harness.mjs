@@ -196,11 +196,12 @@ export class Bench {
       },
       offscreen: { createDocument: async () => { bench.offscreen = true; } },
       storage: { session: store(this.session), local: store(this.local) },
-      action: { setBadgeText() {}, setBadgeBackgroundColor() {},   // bench.popups: what was opened; bench.noPopup: Chrome refuses
+      action: { setTitle({title}) { bench.actionTitle = title; }, setBadgeText() {}, setBadgeBackgroundColor() {},   // bench.popups: what was opened; bench.noPopup: Chrome refuses
         setPopup: async ({tabId, popup}) => { bench.popupTargets.push([tabId, popup]); },
         openPopup: async () => { if (bench.noPopup) throw new Error('Could not find an active browser window.'); bench.popups.push('popup'); } },
       windows: { create: async (o) => { bench.popups.push(o.url); return { id: 1 }; } },
-      contextMenus: { removeAll() {}, create() {}, onClicked: ev('menu') }, commands: { onCommand: ev('command') },
+      contextMenus: { removeAll(done) { bench.menus = {}; done(); }, create({id, title}) { (bench.menus ||= {})[id] = title; },
+        update(id, {title}) { (bench.menus ||= {})[id] = title; }, onClicked: ev('menu') }, commands: { onCommand: ev('command') },
       tabs: { onRemoved: ev('tabRemoved'), onActivated: ev('tabActivated'), query: async ({ url }) => [...this.tabs.keys()].filter(() => /youtube/.test(url)).map((id) => ({ id, url: 'https://www.youtube.com/watch?v=' + this.videoId })) },
       scripting: {
         insertCSS: async () => {},

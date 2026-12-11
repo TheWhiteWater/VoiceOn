@@ -71,8 +71,8 @@ def effective(lang, voice=None):
         if omnivoice_available():
             return lang, OMNI + OMNI_PRESETS[0]
         if lang == "en":
-            raise HTTPException(503, "Нет английского голоса. Запустите sh install.sh --cpu из папки VoiceOn и перезапустите сервер.")
-        raise HTTPException(503, "Для чтения по-китайски установите OmniVoice с поддержкой CUDA или ROCm.")
+            raise HTTPException(503, "No English voice is installed. Run sh install.sh --cpu in the VoiceOn folder and restart the server.", "missingEnglish")
+        raise HTTPException(503, "To read Chinese, install OmniVoice with CUDA or ROCm support.", "missingChinese")
     selected_model = en_model if lang == "en" else model
     default = EN_VOICE if lang == "en" else SPEAKER
     return lang, voice if selected_model and voice in selected_model.speakers else default
@@ -241,9 +241,8 @@ def omnivoice_available():
 
 def require_dub_voice(voice):
     if (voice or "").startswith(OMNI) and not omnivoice_available():
-        raise HTTPException(503, "Для озвучки видео нужен OmniVoice на GPU с CUDA или ROCm. "
-                                 "Запустите sh install.sh на машине с поддерживаемой видеокартой. "
-                                 "Чтение страниц по-русски и по-английски работает на CPU.")
+        raise HTTPException(503, "Video voice-over requires OmniVoice on a CUDA or ROCm GPU. Run sh install.sh on a supported GPU machine. "
+                                 "Page reading works on CPU.", "videoRequiresGPU")
 
 
 def ensure_worker():

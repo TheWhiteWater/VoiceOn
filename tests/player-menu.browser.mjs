@@ -15,7 +15,7 @@ test('a small player shows language, voice, captions, volume and the settings li
   assert.ok(await panel.evaluate(el => el.scrollHeight <= el.clientHeight),
     'At 450px video height the settings link should fit in the initial idle menu');
 
-  const captions = panel.getByRole('switch', {name: 'Субтитры перевода'});
+  const captions = panel.getByRole('switch', {name: 'Translated captions'});
   assert.equal(await captions.getAttribute('aria-checked'), 'true');
   await captions.click();
   await eventually(async () => await captions.getAttribute('aria-checked') === 'false',
@@ -34,7 +34,7 @@ test('source selection, back and Escape return to the correct level with keyboar
   const {context} = await launchVoiceOn(t);
   const tab = await openPlayerMenu(context);
   const panel = tab.getByRole('dialog');
-  const settings = panel.getByRole('button', {name: 'Настройки субтитров'});
+  const settings = panel.getByRole('button', {name: 'Caption settings'});
   await settings.click();
   const source = panel.locator('[data-page=source]');
   await source.click();
@@ -44,15 +44,15 @@ test('source selection, back and Escape return to the correct level with keyboar
   await source.press('Enter');
   await tab.keyboard.press('ArrowDown');
   await tab.keyboard.press('Enter');
-  await source.filter({hasText: 'Распознать речь'}).waitFor();
+  await source.filter({hasText: 'Recognize speech'}).waitFor();
   assert.ok(await source.evaluate(el => el === document.activeElement));
-  await panel.getByRole('button', {name: 'Копировать субтитры'}).click();
-  await panel.getByRole('status').filter({hasText: 'для копирования нет'}).waitFor();
+  await panel.getByRole('button', {name: 'Copy captions'}).click();
+  await panel.getByRole('status').filter({hasText: 'no captions to copy'}).waitFor();
 
-  await panel.getByRole('button', {name: 'В меню озвучки'}).click();
+  await panel.getByRole('button', {name: 'Back to the voice-over menu'}).click();
   assert.ok(await settings.evaluate(el => el === document.activeElement));
   await settings.press('Enter');
-  assert.match(await source.innerText(), /Распознать речь/);
+  assert.match(await source.innerText(), /Recognize speech/);
   await tab.keyboard.press('Escape');
   assert.ok(await settings.evaluate(el => el === document.activeElement));
   await tab.keyboard.press('Escape');
@@ -78,9 +78,9 @@ test('the subtitles submenu copies a caption track and confirms the result next 
   });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin: 'https://www.youtube.com'});
   const panel = tab.getByRole('dialog');
-  await panel.getByRole('button', {name: 'Настройки субтитров'}).click();
-  await panel.getByRole('button', {name: 'Копировать субтитры'}).click();
-  await panel.getByRole('status').filter({hasText: 'Скопировано'}).waitFor();
-  assert.match(await panel.getByRole('status').innerText(), /2 слова/);
+  await panel.getByRole('button', {name: 'Caption settings'}).click();
+  await panel.getByRole('button', {name: 'Copy captions'}).click();
+  await panel.getByRole('status').filter({hasText: 'Copied'}).waitFor();
+  assert.match(await panel.getByRole('status').innerText(), /2 words/);
   assert.equal(await tab.evaluate(() => navigator.clipboard.readText()), 'Test captions.');
 });

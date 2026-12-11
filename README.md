@@ -8,7 +8,7 @@ plays the voice over the video, in sync. It also reads web pages aloud.
 
 Speech synthesis runs on your computer. Translation starts with a local OpenAI-compatible endpoint that you supply.
 If you choose a cloud provider, it receives the captions or recognized speech used for translation.
-VoiceOn requires no account of its own. The extension's controls are currently in Russian. [How VoiceOn uses and stores data](extension/PRIVACY.md)
+VoiceOn requires no account of its own. The interface opens in English. To use Russian, open **Settings → Interface language** and select **Русский**. This choice is independent of the reading voice and the YouTube dubbing language. [How VoiceOn uses and stores data](extension/PRIVACY.md)
 
 > Русская документация: [README.ru.md](README.ru.md)
 >
@@ -43,9 +43,9 @@ The installer prepares a CPU environment, the Russian and English Silero voices,
 Allow space for the libraries as well as the models. On our ROCm 7.2 system, the Python environments and speech data take about 25 GB. An additional copy of the packages in a separate `uv` cache takes about 18 GB.
 
 1. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the checkout's `extension` folder.
-2. Click **Запустить сервер** in the VoiceOn popup or run `.venv/bin/python server.py` from the checkout. The server listens at `http://127.0.0.1:3610/`.
-3. On an article, choose **Читать страницу** to read the page or **Читать выделенное** to read your selection. Open **Настройки → Чтение** to set your preferred voice and speed for each language.
-4. On YouTube, open VoiceOn next to the player’s captions button. Choose the dubbing language and voice there. For videos that need translation, open **Переводчик и хранение**, then enter the URL and model name of your running local translator or configure your chosen cloud provider. The installer supplies the speech models. You supply the translator.
+2. Click **Start server** in the VoiceOn popup or run `.venv/bin/python server.py` from the checkout. The server listens at `http://127.0.0.1:3610/`.
+3. On an article, choose **Read page** to read the page or **Read selection** to read your selection. Open **Settings → Reading** to set your preferred voice and speed for each language.
+4. On YouTube, open VoiceOn next to the player’s captions button. Choose the dubbing language and voice there. For videos that need translation, open **Translator and storage**, then enter the URL and model name of your running local translator or configure your chosen cloud provider. The installer supplies the speech models. You supply the translator.
 
 ![VoiceOn reading an article in Chromium with the current paragraph highlighted and the playback controls open](docs/voiceon-reading.png)
 

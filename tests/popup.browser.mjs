@@ -89,8 +89,8 @@ test('player settings open on translator and cache; reopening the toolbar restor
   const {api, context, base} = await launchVoiceOn(t);
   const tab = await openPlayerMenu(context);
   const tooltip = await tab.locator('.voiceon-btn').getAttribute('aria-label');
-  assert.match(tooltip, /облачн/i);
-  assert.doesNotMatch(tooltip, /всё на этом компьютере/i);
+  assert.match(tooltip, /cloud/i);
+  assert.doesNotMatch(tooltip, /everything stays on this computer/i);
   await tab.locator('#voiceon-panel button[data-act=settings]').click();
   await eventually(() => api.configReads > 0, 'The settings window did not load its API configuration');
   await checkSettingsAndToolbar(context, base);
@@ -136,12 +136,12 @@ test('changing API origin clears a typed key and discloses where captions go', a
   await url.fill('https://second.invalid/v1');
   assert.equal(await key.inputValue(), '');
   assert.match(await page.locator('#tr-hint').innerText(), /second\.invalid/);
-  assert.match(await page.locator('#tr-hint').innerText(), /ключ будет удалён/i);
+  assert.match(await page.locator('#tr-hint').innerText(), /removes the saved key/i);
   await page.locator('#tr-kind').selectOption('local');
   await url.fill('http://10.5.5.2:9000/v1');
   assert.match(await page.locator('#tr-hint').innerText(), /10\.5\.5\.2:9000/);
   await url.fill('http://[::1]:9000/v1');
-  assert.match(await page.locator('#tr-hint').innerText(), /на этом компьютере/);
+  assert.match(await page.locator('#tr-hint').innerText(), /on this computer/);
   assert.deepEqual(api.writes, []);
 });
 
@@ -289,7 +289,7 @@ test('loss of the server during playback keeps Pause usable without offering a n
     await evaluate("document.querySelector('#server').click()");
     await eventually(() => evaluate("document.body.dataset.server === 'down'"), 'Disconnect was not detected');
     assert.ok(await evaluate(`document.querySelector('#play').getBoundingClientRect().height > 0 &&
-      !document.querySelector('#play').disabled && document.querySelector('#play').textContent.includes('Пауза')`),
+      !document.querySelector('#play').disabled && document.querySelector('#play').textContent.includes('Pause')`),
       'The playing paragraph must still have a working Pause button');
     assert.ok(await evaluate(`!document.querySelector('#read-selection').getBoundingClientRect().height &&
       !document.querySelector('#here').getBoundingClientRect().height`));
@@ -314,7 +314,7 @@ for (const outcome of ['partial', 'error', 'unavailable']) {
     const panel = tab.locator('#voiceon-panel'), toggle = panel.locator('[data-act=switch]');
     await toggle.click();
     const status = panel.locator('.status');
-    const message = {partial: '3 из 5', error: 'Не удалось озвучить', unavailable: 'OmniVoice'};
+    const message = {partial: '3 of 5', error: 'Could not generate', unavailable: 'OmniVoice'};
     await status.filter({hasText: message[outcome]}).waitFor();
     assert.equal(await toggle.getAttribute('aria-checked'), 'true');
     const retry = panel.locator('[data-act=retry]');
@@ -322,7 +322,7 @@ for (const outcome of ['partial', 'error', 'unavailable']) {
       // A status refresh while the volume slider has focus must update in place.
       await panel.locator('input[type=range]').first().focus();
       api.dubResults[0].done = 4;
-      await status.filter({hasText: '4 из 5'}).waitFor();
+      await status.filter({hasText: '4 of 5'}).waitFor();
     }
     assert.equal(await retry.count(), 1);
     assert.equal(api.prepares.length, 1);

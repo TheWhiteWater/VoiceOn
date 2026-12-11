@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VoiceOn test</title>
+<title data-i18n="testTitle">VoiceOn server check</title>
 <style>
   :root { color-scheme: light dark; --accent: #c2410c; --muted: #777; }
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; }
@@ -19,52 +19,110 @@
 </style>
 </head>
 <body>
-<h1>VoiceOn: проверка сервера</h1>
-<p class="sub">Каждый абзац уходит отдельным запросом; первый начинает звучать, пока остальные синтезируются.</p>
-<textarea id="t">Союз Советских Социалистических Республик распался в 1991 году.
-В 2015 году Netflix выпустил сериал Narcos, а Toyota продала 10 миллионов машин.
-Третий абзац: короткий.</textarea>
+<h1 data-i18n="testTitle">VoiceOn server check</h1>
+<p class="sub" data-i18n="testIntro">Listen to a sample or enter your own text. The first paragraph starts playing while the next ones are being prepared.</p>
+<label class="row"><span data-i18n="interfaceLanguage">Interface language</span>
+  <select id="ui-language"><option lang="en" value="en">English</option><option lang="ru" value="ru">Русский</option></select>
+</label>
+<label for="t" data-i18n="sampleText">Text to read aloud</label>
+<textarea id="t"></textarea>
 <div class="row">
-  <button id="play">Прочитать</button>
-  <button id="stop" disabled>Стоп</button>
-  <label>Скорость <input id="rate" type="range" min="0.7" max="2" step="0.1" value="1"> <span id="rv">1.0</span></label>
-  <span id="status"></span>
+  <button id="play" data-i18n="testRead">Read aloud</button>
+  <button id="stop" disabled data-i18n="stop">Stop</button>
+  <label><span data-i18n="speed">Speed</span> <input id="rate" type="range" min="0.7" max="2" step="0.1" value="1"> <span id="rv">1</span></label>
+  <span id="status" role="status"></span>
 </div>
 <div id="paras"></div>
 <div id="log"></div>
+<script src="/ui.js"></script>
 <script>
 const $ = s => document.querySelector(s);
+const { t, format, msg } = VoiceOnUI;
 const audio = new Audio();
-let ids = [], i = 0, stopped = true, t0 = 0;
-const log = m => { $('#log').textContent += m + '\n'; };
-$('#rate').oninput = () => { audio.playbackRate = +$('#rate').value; $('#rv').textContent = (+$('#rate').value).toFixed(1); };
+const speed = $('#rate');
+let generation = 0, currentUrl = '', sample = '', status = 'connecting', entries = [];
+function drawLog() { $('#log').textContent = entries.map(format).join('\n'); }
+function add(key, args) { entries.push(msg(key, args)); drawLog(); }
+function setLanguage(language) {
+  VoiceOnUI.setLanguage(language);
+  VoiceOnUI.translateDocument(document);
+  $('#ui-language').value = VoiceOnUI.language;
+  const text = $('#t'), replace = text.value === sample;
+  sample = [t('sampleLineOne'), t('sampleLineTwo')].join('\n');
+  if (replace) text.value = sample;
+  $('#status').textContent = t(status);
+  $('#rv').textContent = Number(speed.value).toLocaleString(VoiceOnUI.language);
+  drawLog();
+}
+setLanguage(localStorage.getItem('voiceonUiLanguage'));
+$('#ui-language').onchange = e => {
+  setLanguage(e.target.value);
+  localStorage.setItem('voiceonUiLanguage', VoiceOnUI.language);
+};
+speed.oninput = () => {
+  audio.playbackRate = +speed.value;
+  $('#rv').textContent = Number(speed.value).toLocaleString(VoiceOnUI.language);
+};
 async function health() {
-  try { const h = await (await fetch('/health')).json(); $('#status').textContent = h.ready ? 'сервер готов' : 'модели грузятся…'; return h.ready; }
-  catch { $('#status').textContent = 'сервер недоступен'; return false; }
+  try { status = (await (await fetch('/health')).json()).ready ? 'serverReady' : 'loadingVoices'; }
+  catch { status = 'serverDown'; }
+  $('#status').textContent = t(status);
 }
 health(); setInterval(health, 3000);
+
+function stop() {
+  generation++;
+  audio.onended = audio.onerror = null;
+  audio.pause();
+  audio.removeAttribute('src');
+  if (currentUrl) URL.revokeObjectURL(currentUrl);
+  currentUrl = '';
+  $('#stop').disabled = true; $('#play').disabled = false;
+}
+$('#stop').onclick = stop;
 $('#play').onclick = async () => {
   const paragraphs = $('#t').value.split(/\n+/).map(s => s.trim()).filter(Boolean);
-  $('#paras').innerHTML = paragraphs.map(p => `<p>${p.replace(/</g, '&lt;')}</p>`).join('');
-  $('#log').textContent = ''; stopped = false; $('#stop').disabled = false; $('#play').disabled = true;
-  t0 = performance.now();
-  const r = await fetch('/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ paragraphs, session: String(Date.now()) }) });
-  ids = (await r.json()).ids; i = 0; next();
+  if (!paragraphs.length) return;
+  const run = ++generation, started = performance.now();
+  entries = []; drawLog();
+  $('#paras').replaceChildren(...paragraphs.map(text => {
+    const p = document.createElement('p'); p.textContent = text; return p;
+  }));
+  $('#stop').disabled = false; $('#play').disabled = true;
+  const fail = reason => {
+    if (run === generation) { add('sampleRequestFailed', { reason }); stop(); }
+  };
+  try {
+    const response = await fetch('/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paragraphs, session: String(Date.now()) }) });
+    const result = await response.json();
+    if (!response.ok) return fail(['missingEnglish', 'missingChinese'].includes(result.code) ? msg(result.code)
+      : result.detail || msg('textRejectedStatus', { status: response.status }));
+    let first = true;
+    async function next(index) {
+      if (run !== generation) return;
+      if (index >= result.ids.length) return stop();
+      document.querySelectorAll('#paras p').forEach((p, k) => p.classList.toggle('cur', k === index));
+      try {
+        const at = performance.now(), r = await fetch('/audio/' + result.ids[index]);
+        if (run !== generation) return;
+        if (!r.ok) { add('sampleError', { index: index + 1, status: r.status }); return next(index + 1); }
+        const blob = await r.blob();
+        if (run !== generation) return;
+        add('sampleTiming', { index: index + 1, wait: ((performance.now() - at) / 1000).toFixed(2),
+          seconds: r.headers.get('X-Audio-Seconds') });
+        if (currentUrl) URL.revokeObjectURL(currentUrl);
+        currentUrl = URL.createObjectURL(blob);
+        audio.src = currentUrl; audio.playbackRate = +speed.value;
+        audio.onended = () => next(index + 1);
+        audio.onerror = () => fail(msg('sampleUnavailable'));
+        await audio.play();
+        if (first && run === generation) { first = false; add('startTiming', { wait: ((performance.now() - started) / 1000).toFixed(2) }); }
+      } catch (e) { fail(e.message); }
+    }
+    await next(0);
+  } catch (e) { fail(e.message); }
 };
-$('#stop').onclick = () => { stopped = true; audio.pause(); $('#stop').disabled = true; $('#play').disabled = false; };
-async function next() {
-  document.querySelectorAll('#paras p').forEach((p, k) => p.classList.toggle('cur', k === i));
-  if (stopped || i >= ids.length) { $('#stop').disabled = true; $('#play').disabled = false; return; }
-  const t = performance.now();
-  const r = await fetch('/audio/' + ids[i]);
-  if (!r.ok) { log(`абзац ${i + 1}: ошибка ${r.status}`); i++; return next(); }
-  const blob = await r.blob();
-  log(`абзац ${i + 1}: аудио получено за ${((performance.now() - t) / 1000).toFixed(2)} с` + (i === 0 ? `, от нажатия ${((performance.now() - t0) / 1000).toFixed(2)} с` : '') + `, ${r.headers.get('X-Audio-Seconds')} с речи`);
-  audio.src = URL.createObjectURL(blob); audio.playbackRate = +$('#rate').value;
-  audio.onended = () => { i++; next(); };
-  await audio.play();
-}
 </script>
 </body>
 </html>

@@ -120,7 +120,7 @@ async function openDubMenu(page) {
   await player.hover();
   const button = player.locator('.voiceon-btn');
   if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
-  const toggle = page.getByRole('dialog', {name:'Озвучка VoiceOn'}).getByRole('switch', {name:'Озвучка', exact:true});
+  const toggle = page.getByRole('dialog', {name:'VoiceOn voice-over'}).getByRole('switch', {name:'Voice-over', exact:true});
   await toggle.waitFor();
   return toggle;
 }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>VoiceOn</title>
@@ -18,12 +18,12 @@
 
 <header class="top">
   <div class="brand"><svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg>VoiceOn</div>
-  <button id="server" type="button" title="Проверить соединение с сервером"><i class="dot"></i><span id="server-label">Подключение…</span></button>
+  <button id="server" type="button" title="Check the server connection" data-i18n-title="checkServer"><i class="dot"></i><span id="server-label" data-i18n="connecting">Connecting…</span></button>
 </header>
 
 <main id="reader" hidden>
   <section class="pane" aria-labelledby="title">
-    <h1 id="title">Чтение страницы</h1>
+    <h1 id="title" data-i18n="pageReader">Page reader</h1>
     <p id="snippet" class="muted" hidden></p>
     <div id="progress" hidden>
       <div class="meta"><span id="counter"></span><span id="clock"></span></div>
@@ -31,79 +31,82 @@
     </div>
     <p id="dub-line" class="muted" hidden></p>
     <div id="transport" class="transport">
-      <button id="prev" class="skip" type="button" title="Предыдущий абзац" aria-label="Предыдущий абзац" hidden><svg><use href="#i-prev"/></svg></button>
-      <button id="play" class="primary" type="button"><svg aria-hidden="true"><use id="play-glyph" href="#i-play"/></svg><span id="play-label">Читать страницу</span></button>
-      <button id="next" class="skip" type="button" title="Следующий абзац" aria-label="Следующий абзац" hidden><svg><use href="#i-next"/></svg></button>
+      <button id="prev" class="skip" type="button" title="Previous paragraph" data-i18n-title="previousParagraph" aria-label="Previous paragraph" data-i18n-aria="previousParagraph" hidden><svg><use href="#i-prev"/></svg></button>
+      <button id="play" class="primary" type="button"><svg aria-hidden="true"><use id="play-glyph" href="#i-play"/></svg><span id="play-label" data-i18n="readPage">Read page</span></button>
+      <button id="next" class="skip" type="button" title="Next paragraph" data-i18n-title="nextParagraph" aria-label="Next paragraph" data-i18n-aria="nextParagraph" hidden><svg><use href="#i-next"/></svg></button>
     </div>
-    <button id="read-selection" class="secondary" type="button" title="Читать выделенный на странице текст">Читать выделенное</button>
-    <button id="here" class="link" type="button" hidden>Читать эту вкладку</button>
+    <button id="read-selection" class="secondary" type="button" title="Read the selected text aloud" data-i18n-title="selectionHint" data-i18n="readSelection">Read selection</button>
+    <button id="here" class="link" type="button" hidden data-i18n="readThisTab">Read this tab</button>
     <p id="error" class="error" role="alert" hidden></p>
   </section>
-  <section id="playback" class="pane sliders" aria-label="Воспроизведение">
-    <label><span>Скорость<small id="rate-language"></small></span><input id="rate" type="range" min="0.7" max="2" step="0.05" value="1"><output id="rate-v" for="rate">1×</output></label>
-    <label><span>Громкость</span><input id="volume" type="range" min="0" max="1" step="0.05" value="1"><output id="volume-v" for="volume">100%</output></label>
+  <section id="playback" class="pane sliders" aria-label="Playback" data-i18n-aria="playback">
+    <label><span><span data-i18n="speed">Speed</span><small id="rate-language"></small></span><input id="rate" type="range" min="0.7" max="2" step="0.05" value="1"><output id="rate-v" for="rate">1×</output></label>
+    <label><span data-i18n="volume">Volume</span><input id="volume" type="range" min="0" max="1" step="0.05" value="1"><output id="volume-v" for="volume">100%</output></label>
   </section>
 </main>
 <section id="notice" class="pane" aria-labelledby="notice-title" hidden>
-  <h1 id="notice-title">Сервер не отвечает</h1>
+  <h1 id="notice-title" data-i18n="serverDown">Server unavailable</h1>
   <p id="notice-description" class="muted"></p>
-  <button id="start" class="primary" type="button"><svg aria-hidden="true"><use href="#i-power"/></svg><span id="start-label">Запустить сервер</span></button>
+  <button id="start" class="primary" type="button"><svg aria-hidden="true"><use href="#i-power"/></svg><span id="start-label" data-i18n="startServer">Start server</span></button>
   <p id="start-status" class="error" role="status" hidden></p>
-  <p id="host-missing" class="error" role="status" hidden>Для запуска из браузера нужен помощник. В папке VoiceOn выполните <code id="host-install">sh native/install.sh</code> и перезагрузите расширение.</p>
-  <details id="setup"><summary>Установка и ручной запуск</summary>
-    <p>В папке VoiceOn установите модели командой <code>sh install.sh</code>. Для ручного запуска выполните <code>.venv/bin/python server.py</code>.</p>
+  <p id="host-missing" class="error" role="status" hidden><span data-i18n="helperBefore">To start the server from the browser, run </span><code id="host-install">sh native/install.sh</code><span data-i18n="helperAfter"> in the VoiceOn folder, then reload the extension.</span></p>
+  <details id="setup"><summary data-i18n="manualSetup">Installation and manual startup</summary>
+    <p><span data-i18n="setupBefore">In the VoiceOn folder, install the models with </span><code>sh install.sh</code><span data-i18n="setupBetween">. To start the server manually, run </span><code>.venv/bin/python server.py</code>.</p>
   </details>
 </section>
 
 <footer id="reader-nav">
-  <a id="open-settings" href="#preferences"><svg aria-hidden="true"><use href="#i-gear"/></svg>Настройки<span class="chevron" aria-hidden="true"></span></a>
+  <a id="open-settings" href="#preferences"><svg aria-hidden="true"><use href="#i-gear"/></svg><span data-i18n="settings">Settings</span><span class="chevron" aria-hidden="true"></span></a>
 </footer>
 
 <main id="preferences-view" hidden>
   <header class="settings-head">
-    <a id="back-to-reader" href="#" aria-label="Назад к основной панели"><span class="chevron back" aria-hidden="true"></span>Назад</a>
-    <h1>Настройки</h1>
+    <a id="back-to-reader" href="#" aria-label="Back to the reader" data-i18n-aria="backToReader"><span class="chevron back" aria-hidden="true"></span><span data-i18n="back">Back</span></a>
+    <h1 data-i18n="settings">Settings</h1>
   </header>
-  <nav class="sections" aria-label="Разделы настроек">
-    <a id="reading-settings" href="#preferences">Чтение</a>
-    <a id="video-settings" href="#settings">Видео</a>
+  <label class="field inline interface-language"><span data-i18n="interfaceLanguage">Interface language</span>
+    <select id="ui-language"><option value="en" lang="en">English</option><option value="ru" lang="ru">Русский</option></select>
+  </label>
+  <nav class="sections" aria-label="Settings sections" data-i18n-aria="settingsSections">
+    <a id="reading-settings" href="#preferences" data-i18n="reading">Reading</a>
+    <a id="video-settings" href="#settings" data-i18n="video">Video</a>
   </nav>
   <section id="reading-prefs" class="settings-content" aria-labelledby="reading-settings">
-    <label id="lang-row" class="field">Язык текста<select id="reading-language">
-      <option value="auto">Определять автоматически</option><option value="ru">Всегда русский</option><option value="en">Всегда английский</option>
+    <label id="lang-row" class="field"><span data-i18n="textLanguage">Text language</span><select id="reading-language">
+      <option value="auto" data-i18n="autoDetect">Detect automatically</option><option value="ru" data-i18n="alwaysRussian">Always Russian</option><option value="en" data-i18n="alwaysEnglish">Always English</option>
     </select></label>
     <div id="voice-row">
-      <fieldset id="defaults-ru"><legend>Русский</legend>
-        <label class="field inline">Голос<select id="voice-ru" aria-label="Русский голос"></select></label>
-        <label class="speed"><span>Скорость</span><input id="rate-ru" type="range" min="0.7" max="2" step="0.05" value="1" aria-label="Скорость для русского"><output id="rate-ru-v" for="rate-ru">1×</output></label>
+      <fieldset id="defaults-ru"><legend data-i18n="langRu">Russian</legend>
+        <label class="field inline"><span data-i18n="voice">Voice</span><select id="voice-ru" aria-label="Russian voice" data-i18n-aria="ruVoice"></select></label>
+        <label class="speed"><span data-i18n="speed">Speed</span><input id="rate-ru" type="range" min="0.7" max="2" step="0.05" value="1" aria-label="Russian reading speed" data-i18n-aria="ruSpeed"><output id="rate-ru-v" for="rate-ru">1×</output></label>
       </fieldset>
-      <fieldset id="defaults-en"><legend>Английский</legend>
-        <label class="field inline">Голос<select id="voice-en" aria-label="Английский голос"></select></label>
-        <label class="speed"><span>Скорость</span><input id="rate-en" type="range" min="0.7" max="2" step="0.05" value="1" aria-label="Скорость для английского"><output id="rate-en-v" for="rate-en">1×</output></label>
+      <fieldset id="defaults-en"><legend data-i18n="langEn">English</legend>
+        <label class="field inline"><span data-i18n="voice">Voice</span><select id="voice-en" aria-label="English voice" data-i18n-aria="enVoice"></select></label>
+        <label class="speed"><span data-i18n="speed">Speed</span><input id="rate-en" type="range" min="0.7" max="2" step="0.05" value="1" aria-label="English reading speed" data-i18n-aria="enSpeed"><output id="rate-en-v" for="rate-en">1×</output></label>
       </fieldset>
     </div>
   </section>
   <section id="video-prefs" class="settings-content" aria-labelledby="video-settings" hidden>
     <section id="tr-row" hidden>
-      <label class="field">Переводчик субтитров<select id="tr-kind">
-        <option value="local">Локальная модель</option>
-        <option value="openai" title="OpenAI-совместимый сервис со своим ключом">Свой API-ключ</option>
+      <label class="field"><span data-i18n="translator">Caption translator</span><select id="tr-kind">
+        <option value="local" data-i18n="localModel">Local model</option>
+        <option value="openai" title="Use an OpenAI-compatible service with your own key" data-i18n-title="ownKeyHint" data-i18n="ownKey">Your API key</option>
         <option value="claude">Claude Code</option>
-        <option value="agent">Агент через MCP</option>
-        <option value="groq">Groq через Station</option>
+        <option value="agent" data-i18n="agent">MCP agent</option>
+        <option value="groq" data-i18n="groq">Groq via Station</option>
       </select></label>
       <div id="tr-fields" class="fields" hidden>
-        <label class="field">Адрес API<input id="tr-url" type="url" placeholder="http://127.0.0.1:3620/v1"></label>
-        <label class="field">Модель<input id="tr-model" type="text"></label>
-        <label id="tr-key-row" class="field">Ключ API<input id="tr-key" type="password" autocomplete="off"></label>
+        <label class="field"><span data-i18n="apiUrl">API URL</span><input id="tr-url" type="url" placeholder="http://127.0.0.1:3620/v1"></label>
+        <label class="field"><span data-i18n="model">Model</span><input id="tr-model" type="text"></label>
+        <label id="tr-key-row" class="field"><span data-i18n="apiKey">API key</span><input id="tr-key" type="password" autocomplete="off"></label>
       </div>
       <p id="tr-hint" class="muted"></p>
-      <div class="save-line"><button id="tr-save" class="save" type="button">Сохранить настройки перевода</button><span id="tr-status" role="status"></span></div>
+      <div class="save-line"><button id="tr-save" class="save" type="button" data-i18n="saveTranslator">Save translation settings</button><span id="tr-status" role="status"></span></div>
     </section>
     <section id="cache-row" hidden>
-      <h2>Хранение озвучек</h2>
-      <label class="field inline">Лимит места<select id="cache-gb">
-        <option value="2">2 ГБ</option><option value="5">5 ГБ</option><option value="10">10 ГБ</option><option value="20">20 ГБ</option>
+      <h2 data-i18n="dubStorage">Stored voice tracks</h2>
+      <label class="field inline"><span data-i18n="spaceLimit">Storage limit</span><select id="cache-gb">
+        <option value="2">2 GB</option><option value="5">5 GB</option><option value="10">10 GB</option><option value="20">20 GB</option>
       </select></label>
       <p id="cache-used" class="muted"></p>
       <p id="cache-error" class="error" role="alert" hidden></p>
@@ -111,6 +114,8 @@
     <p id="config-error" class="error" role="alert" hidden></p>
   </section>
 </main>
+<script src="ui.js"></script>
+<script src="dubmenu.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

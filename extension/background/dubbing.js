@@ -1,5 +1,6 @@
 // Manage the YouTube dub, its server job and the audio that belongs to the active video.
 function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
+  const { msg, format, t } = VoiceOnUI;
   const { SERVER, toPlayer, sleep, ensureOffscreen, report } = platform;
   const { dubCall, captionsOf } = youtube;
 
@@ -12,7 +13,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   let activeDub = dubIdle();
 
   // What the popup shows about the dub: a line, no controls (the dub is driven from the player).
-  const dubSummary = () => ({ on: activeDub.on, status: activeDub.status, tabId: activeDub.tabId, title: activeDub.title, note: activeDub.note, ahead: activeDub.ahead,
+  const dubSummary = () => ({ on: activeDub.on, status: activeDub.status, tabId: activeDub.tabId, title: activeDub.title, note: format(activeDub.note), ahead: activeDub.ahead,
     need: activeDub.need, stage: activeDub.prep?.state || '', edges: activeDub.prep?.edges?.length ? activeDub.prep.edges.at(-1) : 0,
     voiced: voicedSeconds(activeDub.prep), ...voiceResult(activeDub.prep) });
   const voiceResult = (p) => ({ voiceFailure: p?.voice_failure || '', voiceUnavailable: !!p?.voice_unavailable,
@@ -25,9 +26,9 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   // What the player's button and panel show (yt.js): the dub of this video and its settings.
   const dubView = (tabId, video, documentId) => {
     const mine = ownsDub(tabId, video, documentId);
-    return { on: mine, isThisTab: mine, status: mine ? activeDub.status : 'off', prep: mine ? activeDub.prep : null, note: mine ? activeDub.note : '',
+    return { uiLanguage: prefs.uiLanguage, on: mine, isThisTab: mine, status: mine ? activeDub.status : 'off', prep: mine ? activeDub.prep : null, note: mine ? format(activeDub.note) : '',
       ...voiceResult(mine ? activeDub.prep : null),
-      ahead: mine ? activeDub.ahead : 0, need: mine ? activeDub.need : 0, captions: mine ? activeDub.captions : '', server: service.server,
+      ahead: mine ? activeDub.ahead : 0, need: mine ? activeDub.need : 0, captions: mine ? captionLabel(activeDub.captions) : '', server: service.server,
       dubLang: prefs.dubLang, dubSource: prefs.dubSource, voices: prefs.dubVoices, serverVoices: service.serverVoices, subs: prefs.subs,
       volume: prefs.dubVolume, duck: prefs.duck };
   };
@@ -36,12 +37,12 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   // sync.js; dub.js applies it in the page, at once on every play, seek and step). The server voices from the playhead
   // on and the rest in the background. Nothing but the switch turns the dub off: a server away, a failed job or a piece
   // that does not load are waited for and tried again, with a note on the player.
-  const STAGE_NOTE = { queued: 'Готовлю озвучку', captions: 'Готовлю озвучку: беру субтитры', listening: 'Готовлю озвучку: распознаю речь',
-    translating: 'Готовлю озвучку: перевожу', awaiting_translation: 'Готовлю озвучку: жду перевода от агента',
-    voicing: 'Готовлю озвучку: озвучиваю', mixing: 'Готовлю озвучку' };
-  const NOTE_DOWN = 'Нет связи с сервером озвучки, жду';
-  const NOTE_FAILED = 'Сбой озвучки, пробую снова';
-  const NOTE_NO_TRANSLATOR = 'Переводчик не переводит — озвучки не будет. Проверьте его: шестерёнка в этой панели.';   // 0.20.1; 0.21: also mid-dub
+  const STAGE_NOTE = { queued: msg('preparingDub'), captions: msg('gettingCaptions'), listening: msg('listening'),
+    translating: msg('translating'), awaiting_translation: msg('waitingAgent'),
+    voicing: msg('voicing'), mixing: msg('preparingDub') };
+  const NOTE_DOWN = msg('serviceLost');
+  const NOTE_FAILED = msg('retryJob');
+  const NOTE_NO_TRANSLATOR = msg('translatorFailed');   // 0.20.1; 0.21: also mid-dub
   const RETRY_MS = 5000;
 
   // 0.28: videos with the dub switched on, per tab (spec «озвучка запоминается за вкладкой»): it is on again when the
@@ -66,9 +67,9 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   }
 
   function setNote(note) {
-    if (activeDub.note === note) return;
+    if (format(activeDub.note) === format(note)) return;
     activeDub.note = note;
-    if (activeDub.on && activeDub.tabId != null) dubCall(activeDub, 'setNote', note).catch(() => {});
+    if (activeDub.on && activeDub.tabId != null) dubCall(activeDub, 'setNote', format(note)).catch(() => {});
     publish();
   }
 
@@ -87,11 +88,11 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
       dub.video = info.video; dub.title = info.title;
       await remember(tabId, info.video, true);
       if (!live(epoch)) return;
-      await dubCall(dub, 'start', { duck: prefs.duck, subs: prefs.subs !== false, note: dub.note, epoch });
+      await dubCall(dub, 'start', { duck: prefs.duck, subs: prefs.subs !== false, note: format(dub.note), uiLanguage: prefs.uiLanguage, epoch });
       publish();
     } catch (e) {
       if (!live(epoch)) return;
-      report('dub', 'Озвучка не запустилась: ' + (e.message || e));
+      report('dub', 'Could not start voice-over: ' + (e.message || e));
       return dubOff({ forget: false });
     }
     dubLoop(epoch).catch((e) => report('dub', e.stack || e.message || e));
@@ -185,10 +186,10 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
             if (!acceptPrepared(dub, d)) return null;
           } else dub.prepBody = body;
           if (!d.detail) { dub.job = d.job; dub.prep = d; publish(); return d; }
-          report('dub', 'Озвучка не запустилась: ' + d.detail);
+          report('dub', 'Could not start voice-over: ' + d.detail);
           if (d.status === 503 && /OmniVoice/i.test(d.detail)) {
             dub.prep = { state: 'error', error: d.detail, voice_failure: 'error', voice_unavailable: true, done: 0, total: 0 };
-            setNote(d.detail);
+            setNote(msg('gpuHint'));
             return null;
           }
           setNote(NOTE_FAILED);
@@ -231,12 +232,12 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
         dropTrack();
         await dubCall(activeDub, 'setReady', [], [], false).catch(() => {});
         if (!live(epoch)) return;
-        setNote('Не удалось озвучить фразы. Повторите попытку в меню VoiceOn или выключите озвучку.');
+        setNote(msg('phrasesFailed'));
         publish();
         return;
       }
       if (d.state === 'error') {                                     // tried again; the pieces made are kept on disk
-        report('dub', 'Озвучка не готова: ' + d.error);
+        report('dub', 'Voice-over not ready: ' + d.error);
         setNote(/does not translate|not translated/.test(d.error || '') ? NOTE_NO_TRANSLATOR : NOTE_FAILED);
         await sleep(RETRY_MS);
         if (!live(epoch)) return;
@@ -295,8 +296,8 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   // video with the share voiced; then the player takes the file from the playhead and the page lets the video go.
   function wholeNote(d) {
     if (d.state !== 'voicing' || !d.total) return STAGE_NOTE[d.state] || STAGE_NOTE.queued;
-    const eta = d.eta_s > 0 ? `, ещё ~${Math.max(1, Math.round(d.eta_s / 60))} мин` : '';
-    return `Озвучиваю: ${Math.floor(100 * (d.done || 0) / d.total)}%${eta}`;
+    const percent = Math.floor(100 * (d.done || 0) / d.total);
+    return d.eta_s > 0 ? msg('voiceEta', { percent, minutes: Math.max(1, Math.round(d.eta_s / 60)) }) : msg('voicePercent', { percent });
   }
   async function giveWhole(epoch, d) {
     const dub = activeDub, job = dub.job;
@@ -306,7 +307,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
       return;
     }
     if (!activeDub.track) {
-      setNote('Загружаю озвучку');
+      setNote(msg('loadingDub'));
       await ensureOffscreen();
       const at = (await dubCall(dub, 'info').catch(() => null))?.value?.at || 0;
       if (!live(epoch)) return;
@@ -325,13 +326,19 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
     phrasesOf(dub, job).catch(() => {});
   }
 
+  function captionLabel(captions) {
+    if (!captions || typeof captions === 'string') return captions || '';
+    const name = VoiceOnUI.languageName(captions.language);
+    const route = { youtube: 'youtubeTranslation', translator: 'ownTranslation' }[captions.route];
+    return [captions.auto && name ? t('autoCaptions', { name }) : name, route && t(route)].filter(Boolean).join(' · ');
+  }
+
   async function phrasesOf(dub, job) {
     const m = await (await fetch(`${SERVER}/dub/manifest?job=${job}`)).json();
     if (!live(dub.epoch) || activeDub.job !== job) return;
     activeDub.manifest = m.phrases;
     // 0.21: and whose translation is heard (the server's route): YouTube's own, or our translator's
-    const by = { youtube: 'перевод YouTube', translator: 'свой перевод' }[m.route];
-    activeDub.captions = [`${m.captions?.language || ''}${m.captions?.auto ? ', автосубтитры' : ''}`, by].filter(Boolean).join(' · ');
+    activeDub.captions = { language: m.captions?.language, auto: m.captions?.auto, route: m.route };
     await dubCall(dub, 'setPhrases', m.phrases.map((p) => ({ start: p.start, duration: p.duration, text: p.text })));
   }
 
@@ -475,6 +482,16 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
 
   function restore(saved) {
     activeDub = { ...dubIdle(), ...(saved || {}), preparing: false };
+    activeDub.note = VoiceOnUI.fromPrevious(activeDub.note, ['preparingDub', 'gettingCaptions', 'listening', 'translating',
+      'waitingAgent', 'voicing', 'serviceLost', 'retryJob', 'translatorFailed', 'phrasesFailed', 'loadingDub', 'voiceEta', 'voicePercent']);
+    if (activeDub.prep?.voice_unavailable) activeDub.note = msg('gpuHint');
+    if (typeof activeDub.captions === 'string' && activeDub.captions) {
+      const [source, by] = activeDub.captions.split(' · ');
+      const track = VoiceOnUI.fromPrevious(source, ['autoCaptions']);
+      const route = VoiceOnUI.fromPrevious(by, ['youtubeTranslation', 'ownTranslation']);
+      activeDub.captions = { language: track?.args?.name || source, auto: track?.key === 'autoCaptions',
+        route: { youtubeTranslation: 'youtube', ownTranslation: 'translator' }[route?.key] };
+    }
   }
 
   function resumePolling() {
@@ -483,6 +500,10 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
     }
   }
 
-  return { restore, resumePolling, snapshot: () => ({ ...activeDub, manifest: null }), summary: dubSummary,
+  function updateLanguage() {
+    if (activeDub.on) dubCall(activeDub, 'setLanguage', prefs.uiLanguage, format(activeDub.note)).catch(() => {});
+  }
+
+  return { restore, resumePolling, updateLanguage, snapshot: () => ({ ...activeDub, manifest: null }), summary: dubSummary,
     panel: dubView, get video() { return activeDub.video; }, handle, tabUpdated, tabRemoved };
 }

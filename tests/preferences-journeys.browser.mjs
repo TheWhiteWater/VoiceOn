@@ -15,21 +15,21 @@ async function tabTo(page, control, backwards = false) {
 test('P01 a keyboard user opens both preferences sections and returns to the reader launcher', async t => {
   const {popup} = await launchVoiceOn(t);
   const page = await popup();
-  const settings = page.getByRole('link', {name: 'Настройки', exact: true});
-  const reading = page.getByRole('link', {name: 'Чтение', exact: true});
-  const video = page.getByRole('link', {name: 'Видео', exact: true});
+  const settings = page.getByRole('link', {name: 'Settings', exact: true});
+  const reading = page.getByRole('link', {name: 'Reading', exact: true});
+  const video = page.getByRole('link', {name: 'Video', exact: true});
   await tabTo(page, settings);
   await page.keyboard.press('Enter');
-  await page.getByRole('combobox', {name: 'Английский голос'}).waitFor();
+  await page.getByRole('combobox', {name: 'English voice'}).waitFor();
   assert.ok(await reading.evaluate(el => el === document.activeElement));
   assert.equal(await reading.getAttribute('aria-current'), 'page');
   await tabTo(page, video);
   await page.keyboard.press('Enter');
-  await page.getByRole('combobox', {name: 'Переводчик субтитров'}).waitFor();
+  await page.getByRole('combobox', {name: 'Caption translator'}).waitFor();
   assert.equal(await video.getAttribute('aria-current'), 'page');
-  await tabTo(page, page.getByRole('link', {name: 'Назад к основной панели'}), true);
+  await tabTo(page, page.getByRole('link', {name: 'Back to the reader'}), true);
   await page.keyboard.press('Enter');
-  await page.getByRole('button', {name: 'Читать страницу', exact: true}).waitFor();
+  await page.getByRole('button', {name: 'Read page', exact: true}).waitFor();
   assert.ok(await settings.evaluate(el => el === document.activeElement));
 });
 
@@ -53,11 +53,11 @@ test('P02 closing an unsaved provider draft leaves the active service intact and
 test('P03 a user retries a rejected cache change and finds the accepted limit after reopening', async t => {
   const {api, videoSettings} = await launchVoiceOn(t);
   const page = await videoSettings();
-  const limit = page.getByRole('combobox', {name: 'Лимит места'});
+  const limit = page.getByRole('combobox', {name: 'Storage limit'});
   const saved = await limit.inputValue();
   api.rejectWrites = true;
   await limit.selectOption('10');
-  const error = page.getByRole('alert').filter({hasText: /сохранить/i});
+  const error = page.getByRole('alert').filter({hasText: /save/i});
   await error.waitFor();
   assert.equal(await limit.inputValue(), saved);
   api.rejectWrites = false;
@@ -65,7 +65,7 @@ test('P03 a user retries a rejected cache change and finds the accepted limit af
   await eventually(() => api.cache.limit_gb === 10, 'The repeat request was not accepted');
   await error.waitFor({state:'hidden'});
   await page.close();
-  assert.equal(await (await videoSettings()).getByRole('combobox', {name: 'Лимит места'}).inputValue(), '10');
+  assert.equal(await (await videoSettings()).getByRole('combobox', {name: 'Storage limit'}).inputValue(), '10');
   assert.equal(api.writes.filter(write => write.dub_cache_gb === 10).length, 2);
 });
 
@@ -73,8 +73,8 @@ test('P04 a second video remembers the target language and hidden subtitles with
   const {api, context} = await launchVoiceOn(t);
   const tab = await openPlayerMenu(context);
   const panel = tab.getByRole('dialog');
-  const language = panel.getByRole('button', {name: /Перевод на/});
-  const captions = panel.getByRole('switch', {name: 'Субтитры перевода'});
+  const language = panel.getByRole('button', {name: /Translate to/});
+  const captions = panel.getByRole('switch', {name: 'Translated captions'});
   await captions.press('Space');
   await eventually(async () => await captions.getAttribute('aria-checked') === 'false', 'Captions did not turn off');
   await language.press('Enter');
@@ -84,7 +84,7 @@ test('P04 a second video remembers the target language and hidden subtitles with
   await tab.locator('.voiceon-btn').click();
   await language.filter({hasText:'English'}).waitFor();
   assert.equal(await captions.getAttribute('aria-checked'), 'false');
-  assert.equal(await panel.getByRole('switch', {name: 'Озвучка', exact: true}).getAttribute('aria-checked'), 'false');
+  assert.equal(await panel.getByRole('switch', {name: 'Voice-over', exact: true}).getAttribute('aria-checked'), 'false');
   assert.deepEqual(api.prepares, []);
 });
 
@@ -93,9 +93,9 @@ test('P05 an unavailable video voice exposes the failure to a listener navigatin
   api.dubResults = [{detail:'OmniVoice requires a GPU'}];
   const tab = await openPlayerMenu(context);
   const panel = tab.getByRole('dialog');
-  const toggle = panel.getByRole('switch', {name: 'Озвучка', exact: true});
+  const toggle = panel.getByRole('switch', {name: 'Voice-over', exact: true});
   await toggle.press('Space');
-  const retry = panel.getByRole('button', {name:/Повторить озвучку/});
+  const retry = panel.getByRole('button', {name:/Retry voice-over/});
   await retry.waitFor();
   assert.match(await panel.innerText(), /OmniVoice/i);
   // Accept an announced message, a focused explanation, or an explanation linked to the focused control.
@@ -123,7 +123,7 @@ test('P06 Escape can dismiss the video menu after tabbing past its last control'
     link.textContent = 'Next section';
     document.body.append(link);
   });
-  await tabTo(tab, panel.getByRole('button', {name:'Переводчик и хранение'}));
+  await tabTo(tab, panel.getByRole('button', {name:'Translator and storage'}));
   await tab.keyboard.press('Tab');
   await tab.keyboard.press('Escape');
   assert.equal(await panel.isVisible(), false, 'The menu stayed over the video after Tab and Escape');
@@ -147,7 +147,7 @@ for (const [id, width] of [['P07', 800], ['P08', 640]]) {
     }, url);
     await tab.waitForFunction(cssWidth => innerWidth === cssWidth, width / 2);
     await tab.locator('.voiceon-btn').click();
-    const toggle = tab.getByRole('switch', {name:'Озвучка', exact:true});
+    const toggle = tab.getByRole('switch', {name:'Voice-over', exact:true});
     const point = await toggle.evaluate(el => {
       const r = el.getBoundingClientRect();
       const x = r.x + r.width/2, y = r.y + r.height/2;

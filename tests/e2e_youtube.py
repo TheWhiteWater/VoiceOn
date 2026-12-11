@@ -113,7 +113,8 @@ def main():
             if not page.locator("#voiceon-panel").count():
                 page.click("#movie_player .voiceon-btn")
             page.wait_for_selector("#voiceon-panel", timeout=5000)
-            page.click('#voiceon-panel [data-act="switch"]')
+            menu = page.get_by_role("dialog", name="VoiceOn voice-over")
+            menu.get_by_role("switch", name="Voice-over", exact=True).click()
 
         def wait_playing(limit):
             end = time.time() + limit

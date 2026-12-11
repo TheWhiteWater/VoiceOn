@@ -175,12 +175,13 @@
   // ---- the note on the player ---------------------------------------------------------------------------------
   const clock = (t) => { t = Math.max(0, Math.floor(t)); const m = Math.floor(t / 60), h = Math.floor(m / 60);
     return h ? `${h}:${String(m % 60).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}` : `${m}:${String(t % 60).padStart(2, '0')}`; };
+  const { t } = VoiceOnUI;
   function noteText() {
     if (!on || !waiting || isAd()) return '';
     if (note) return note;
-    if (edges.length < 2) return 'Готовлю озвучку';
+    if (edges.length < 2) return t('preparingDub');
     const g = gateNow();
-    return `Ждём озвучку: озвучено ${clock(Math.min(g.ahead, g.need))} из ${clock(g.need || START_AHEAD)}`;
+    return t('buffered', { done: clock(Math.min(g.ahead, g.need)), total: clock(g.need || START_AHEAD) });
   }
   function drawNote() {
     const text = noteText();
@@ -190,6 +191,7 @@
       noteEl.setAttribute?.('role', 'status');
       (player() || video?.parentElement)?.appendChild(noteEl);
     }
+    noteEl.lang = VoiceOnUI.language;
     if (noteEl.textContent !== text) noteEl.textContent = text;
     noteEl.style.display = '';
   }
@@ -276,13 +278,14 @@
   }
 
   // The dub switched on: the video is held until its 3 minutes are voiced (a finished dub plays at once).
-  function start({ duck: d, subs: s, note: n, epoch: owner } = {}) {
+  function start({ duck: d, subs: s, note: n, uiLanguage, epoch: owner } = {}) {
     stop();
     if (d != null) duck = Math.min(1, Math.max(0, +d || 0));
     if (s != null) subsOn = !!s;
+    VoiceOnUI.setLanguage(uiLanguage);
     note = n || '';
     bindVideo(findVideo());
-    if (!video) throw new Error('на странице нет видео');
+    if (!video) throw new Error('No video found on this page');
     film = ytVideoId(location);
     epoch = owner;
     wasAd = isAd();
@@ -321,6 +324,7 @@
   // background.js -> page
   function setReady(e, r, f = false) { edges = e || []; voiced = new Set(r || []); final = !!f; lower(); check(); report(); return voiced.size; }
   const setNote = (text) => { note = text || ''; drawNote(); return note; };
+  const setLanguage = (language, text) => { VoiceOnUI.setLanguage(language); return setNote(text); };
   const setDuck = (x) => { duck = Math.min(1, Math.max(0, +x || 0)); lower(); return duck; };
   const setSubs = (v) => { subsOn = !!v; shown = -1; showSubs(); return subsOn; };
   const subsShown = () => subsOn;
@@ -335,5 +339,5 @@
   };
 
   window.__voiceOnDub = { version: VERSION, alive,
-    start, stop, info, setPhrases, setDuck, setReady, setNote, setSubs, subsShown, isWaiting, seamHold, seamDone };
+    start, stop, info, setPhrases, setDuck, setReady, setNote, setLanguage, setSubs, subsShown, isWaiting, seamHold, seamDone };
 })();
