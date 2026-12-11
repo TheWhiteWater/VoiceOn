@@ -242,7 +242,7 @@ function createPageReader({ prefs, service, publish, platform }) {
     if (save) publish();
   }
 
-  // Alt+Shift+R and the popup's button: pause or go on with the reading; else read this page (not a YouTube video).
+  // The toggle shortcut and the popup's button: pause or go on with the reading; else read this page (not a YouTube video).
   async function toggle(tabId) {
     if (reading.status === 'playing' || reading.status === 'loading') return pause();
     if (reading.status === 'paused') return resume();

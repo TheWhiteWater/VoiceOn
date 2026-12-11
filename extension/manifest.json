@@ -36,13 +36,15 @@
   "commands": {
     "_execute_action": {
       "suggested_key": {
-        "default": "Alt+Shift+P"
+        "default": "Alt+Shift+P",
+        "linux": "Alt+Shift+V"
       },
       "description": "Открыть панель VoiceOn"
     },
     "toggle": {
       "suggested_key": {
-        "default": "Alt+Shift+R"
+        "default": "Alt+Shift+R",
+        "linux": "Alt+Shift+L"
       },
       "description": "Читать / пауза"
     },

@@ -5,6 +5,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { eventually, launchVoiceOn, openPlayerMenu, checkSettingsAndToolbar, sampleWav, withExtensionDocument, withNativePopup } from './ui-browser.mjs';
 
+test('fresh Linux Chromium registers the documented keyboard shortcuts', {skip: process.platform !== 'linux'}, async t => {
+  const {context} = await launchVoiceOn(t);
+  const commands = await context.serviceWorkers()[0].evaluate(() => chrome.commands.getAll());
+  assert.deepEqual(Object.fromEntries(commands.map(c => [c.name, c.shortcut])), {
+    _execute_action: 'Alt+Shift+V',
+    toggle: 'Alt+Shift+L',
+    'read-selection': 'Alt+Shift+S',
+  });
+});
+
 test('a local model saved with Enter survives reopening the popup', async t => {
   const {api, videoSettings} = await launchVoiceOn(t);
   const page = await videoSettings();
