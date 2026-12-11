@@ -51,6 +51,8 @@ Use a case ID to reproduce one failure, for example `node --test --test-name-pat
 
 For an additional check of V07 and V11 on public YouTube pages, run `node --test tests/live-youtube-journeys.mjs`. It needs internet access. A fresh profile loads the real player while the test supplies the VoiceOn API and audio. This run is separate from the offline suites.
 
+To check caption retrieval, synthesis and playback together, start the installed GPU server and run `python tests/e2e_youtube.py jNQXAC9IVRw --lang en --jump 0`. This opens a short English video in a fresh Chromium profile and voices its English captions. It also exercises YouTube's play and volume controls, reloading the tab and switching the dub off. Pass `--chrome /path/to/chromium` to select a browser.
+
 ## Diagnosing a failure
 
 | Scenario | Tests |
