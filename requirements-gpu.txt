@@ -1,0 +1,7 @@
+# VoiceOn GPU voices (worker/tts_worker.py) and the MCP server. torch/torchaudio come from the index for your GPU
+# (install.sh picks ROCm, CUDA or CPU).
+omnivoice
+transformers          # Whisper on the card (also an OmniVoice dependency)
+soundfile
+huggingface_hub
+mcp

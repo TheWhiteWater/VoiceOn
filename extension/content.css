@@ -1,0 +1,6 @@
+.voiceon-current {
+  background-color: rgba(251, 191, 36, 0.32) !important;
+  box-shadow: 0 0 0 6px rgba(251, 191, 36, 0.32);
+  border-radius: 3px;
+  transition: background-color 0.25s, box-shadow 0.25s;
+}

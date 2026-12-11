@@ -1,0 +1,15 @@
+[Unit]
+Description=VoiceOn: local voice-over server for the browser extension (127.0.0.1:3610)
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=%f
+ExecStart=%f/.venv/bin/python %f/server.py
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=default.target

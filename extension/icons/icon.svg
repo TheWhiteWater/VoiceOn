@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- a page with text lines and a speaker badge in the one accent -->
+  <rect x="20" y="10" width="70" height="94" rx="12" fill="#ffffff" stroke="#2b2b2b" stroke-width="9"/>
+  <path d="M40 38h30M40 57h30M40 76h18" stroke="#2b2b2b" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="94" cy="92" r="30" fill="#f59e0b"/>
+  <path d="M78 85v14h7.5l9.5 8V77l-9.5 8z" fill="#2b2b2b"/>
+  <path d="M100.5 84.5a10.5 10.5 0 0 1 0 15" fill="none" stroke="#2b2b2b" stroke-width="6" stroke-linecap="round"/>
+  <path d="M108 78a19 19 0 0 1 0 28" fill="none" stroke="#2b2b2b" stroke-width="6" stroke-linecap="round"/>
+</svg>

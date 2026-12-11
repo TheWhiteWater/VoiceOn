@@ -1,0 +1,14 @@
+# VoiceOn server (CPU): captions, translation, Russian text preparation, Silero, Whisper, mixing.
+# torch comes from the CPU index (install.sh); GPU voices live in .venv-tts (requirements-gpu.txt).
+numpy
+scipy                  # imported by the Russian Silero voice checkpoint
+soundfile
+num2words
+ruaccent
+silero
+omegaconf
+torch
+torchaudio
+faster-whisper
+yt-dlp
+tube-bridge

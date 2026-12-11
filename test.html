@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoiceOn test</title>
+<style>
+  :root { color-scheme: light dark; --accent: #c2410c; --muted: #777; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 20px; }
+  textarea { width: 100%; height: 180px; font: inherit; padding: 10px; box-sizing: border-box; border-radius: 8px; border: 1px solid #8884; background: transparent; }
+  .row { display: flex; gap: 12px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #log { font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; color: var(--muted); }
+  .cur { background: #fde68a66; }
+  #paras p { padding: 2px 6px; border-radius: 4px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<h1>VoiceOn: проверка сервера</h1>
+<p class="sub">Каждый абзац уходит отдельным запросом; первый начинает звучать, пока остальные синтезируются.</p>
+<textarea id="t">Союз Советских Социалистических Республик распался в 1991 году.
+В 2015 году Netflix выпустил сериал Narcos, а Toyota продала 10 миллионов машин.
+Третий абзац: короткий.</textarea>
+<div class="row">
+  <button id="play">Прочитать</button>
+  <button id="stop" disabled>Стоп</button>
+  <label>Скорость <input id="rate" type="range" min="0.7" max="2" step="0.1" value="1"> <span id="rv">1.0</span></label>
+  <span id="status"></span>
+</div>
+<div id="paras"></div>
+<div id="log"></div>
+<script>
+const $ = s => document.querySelector(s);
+const audio = new Audio();
+let ids = [], i = 0, stopped = true, t0 = 0;
+const log = m => { $('#log').textContent += m + '\n'; };
+$('#rate').oninput = () => { audio.playbackRate = +$('#rate').value; $('#rv').textContent = (+$('#rate').value).toFixed(1); };
+async function health() {
+  try { const h = await (await fetch('/health')).json(); $('#status').textContent = h.ready ? 'сервер готов' : 'модели грузятся…'; return h.ready; }
+  catch { $('#status').textContent = 'сервер недоступен'; return false; }
+}
+health(); setInterval(health, 3000);
+$('#play').onclick = async () => {
+  const paragraphs = $('#t').value.split(/\n+/).map(s => s.trim()).filter(Boolean);
+  $('#paras').innerHTML = paragraphs.map(p => `<p>${p.replace(/</g, '&lt;')}</p>`).join('');
+  $('#log').textContent = ''; stopped = false; $('#stop').disabled = false; $('#play').disabled = true;
+  t0 = performance.now();
+  const r = await fetch('/prefetch', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ paragraphs, session: String(Date.now()) }) });
+  ids = (await r.json()).ids; i = 0; next();
+};
+$('#stop').onclick = () => { stopped = true; audio.pause(); $('#stop').disabled = true; $('#play').disabled = false; };
+async function next() {
+  document.querySelectorAll('#paras p').forEach((p, k) => p.classList.toggle('cur', k === i));
+  if (stopped || i >= ids.length) { $('#stop').disabled = true; $('#play').disabled = false; return; }
+  const t = performance.now();
+  const r = await fetch('/audio/' + ids[i]);
+  if (!r.ok) { log(`абзац ${i + 1}: ошибка ${r.status}`); i++; return next(); }
+  const blob = await r.blob();
+  log(`абзац ${i + 1}: аудио получено за ${((performance.now() - t) / 1000).toFixed(2)} с` + (i === 0 ? `, от нажатия ${((performance.now() - t0) / 1000).toFixed(2)} с` : '') + `, ${r.headers.get('X-Audio-Seconds')} с речи`);
+  audio.src = URL.createObjectURL(blob); audio.playbackRate = +$('#rate').value;
+  audio.onended = () => { i++; next(); };
+  await audio.play();
+}
+</script>
+</body>
+</html>

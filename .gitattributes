@@ -1,0 +1,7 @@
+# The development checkout keeps session handoffs and historical reviews.
+# Release archives contain the user documentation and the test scenarios.
+docs/HANDOFF.md export-ignore
+docs/how-dub-works.md export-ignore
+docs/spec/dub-behavior.html export-ignore
+docs/spec/product.md export-ignore
+docs/spec/video-dub.md export-ignore

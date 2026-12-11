@@ -1,0 +1,122 @@
+{
+  "_about": "Voices evaluated for VoiceOn. Speed and memory figures come from our measurements in bench/. The commercial field describes the model's licence. VoiceOn itself is distributed under PolyForm Noncommercial 1.0.0.",
+  "engines": [
+    {
+      "id": "silero",
+      "name": "Silero",
+      "repo": "snakers4/silero-models",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "uk",
+        "uz",
+        "tt",
+        "ba"
+      ],
+      "license": "CC BY-NC 4.0 (models)",
+      "commercial": false,
+      "license_note": "models are non-commercial; no Chinese, Japanese, Korean",
+      "size_gb": 0.2,
+      "gpu": false,
+      "runtime": "server",
+      "mixed_language": "transliterates Latin into Cyrillic: English names get a Russian accent",
+      "measured": {
+        "gen_s_per_speech_s": 0.036,
+        "vram_gb_peak": 0,
+        "note": "CPU, 8 threads"
+      }
+    },
+    {
+      "id": "voxcpm2",
+      "name": "VoxCPM2",
+      "repo": "openbmb/VoxCPM2",
+      "languages_note": "30 languages incl. ru, en",
+      "license": "Apache-2.0",
+      "commercial": true,
+      "size_gb": 4.6,
+      "gpu": true,
+      "runtime": "worker",
+      "measured": {
+        "gen_s_per_speech_s": 3.1,
+        "vram_gb_peak": 6.4,
+        "load_s_first": 171,
+        "duration_control": false,
+        "note": "AMD RX 7900 XTX, ROCm 7.2, 2026-12-06, ru/en/zh"
+      }
+    },
+    {
+      "id": "omnivoice",
+      "name": "OmniVoice",
+      "repo": "k2-fsa/OmniVoice",
+      "revision": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+      "languages_note": "646 languages declared incl. ru, en",
+      "license": "CC BY-NC (pretrained weights), Apache-2.0 (code), Boson Higgs Audio 2 Community License (audio tokenizer)",
+      "commercial": false,
+      "license_note": "The weights are noncommercial. The 100,000 annual active user threshold in section 2 of the Boson agreement applies only to the audio tokenizer.",
+      "size_gb": 3.0,
+      "gpu": true,
+      "runtime": "worker",
+      "measured": {
+        "gen_s_per_speech_s": 1.07,
+        "vram_gb_peak": 2.5,
+        "load_s": 23,
+        "duration_control": true,
+        "duration_fit": "8.0->8.2 s, 12.0->11.8 s",
+        "note": "AMD RX 7900 XTX, ROCm 7.2, 2026-12-06, ru/en/zh"
+      }
+    },
+    {
+      "id": "chatterbox",
+      "name": "ChatterBox Multilingual",
+      "repo": "ResembleAI/chatterbox",
+      "languages_note": "23 languages incl. ru, en",
+      "license": "MIT",
+      "commercial": true,
+      "size_gb": 3.0,
+      "gpu": true,
+      "runtime": "worker",
+      "measured": {
+        "gen_s_per_speech_s": 1.12,
+        "vram_gb_peak": 3.6,
+        "note": "through ComfyUI TTS Audio Suite, ru only, 2026-12-06"
+      }
+    },
+    {
+      "id": "qwen3tts",
+      "name": "Qwen3-TTS 1.7B",
+      "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+      "languages_note": "10 languages incl. ru, en",
+      "license": "Apache-2.0",
+      "commercial": true,
+      "size_gb": 4.2,
+      "gpu": true,
+      "runtime": "worker"
+    },
+    {
+      "id": "fish-s2-pro",
+      "name": "Fish Audio S2 Pro",
+      "repo": "fishaudio/s2-pro",
+      "languages_note": "83 languages incl. ru, en",
+      "license": "Fish Audio Research License",
+      "commercial": false,
+      "license_note": "research and non-commercial use only; commercial use needs a separate agreement with Fish Audio",
+      "size_gb": 10.2,
+      "gpu": true,
+      "runtime": "worker",
+      "measured": {
+        "gen_s_per_speech_s": 14.4,
+        "note": "through ComfyUI, ru only, first run, 2026-12-06"
+      }
+    }
+  ],
+  "recommended": {
+    "zh>en": "omnivoice",
+    "zh>ru": "omnivoice",
+    "en>ru": "omnivoice",
+    "ru>en": "omnivoice",
+    "_why": "best by ear (Ali, 2026-12-06), speaks a requested duration, ~1.07x generation, 2.5 GB"
+  }
+}
