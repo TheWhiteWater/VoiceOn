@@ -54,6 +54,12 @@ test('changing the menu language preserves an unsaved translator and the chosen 
   assert.equal(await page.locator('#tr-key').inputValue(), 'unsaved-test-key');
   assert.equal(await page.locator('#tr-model').inputValue(), 'draft-model');
   await panel.getByRole('dialog').getByRole('button', {name: 'Перевод на Китайский', exact:true}).waitFor();
+  await page.locator('#tr-url').fill('unfinished');
+  await page.getByRole('button', {name:'Сохранить настройки перевода'}).click();
+  await page.getByText('Проверьте адрес API.', {exact:true}).waitFor();
+  await page.locator('#ui-language').selectOption('en');
+  await page.getByText('Check the API URL.', {exact:true}).waitFor();
+  assert.equal(await page.locator('#tr-url').inputValue(), 'unfinished');
   assert.deepEqual(api.writes, []);
 });
 

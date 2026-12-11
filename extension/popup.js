@@ -1,5 +1,5 @@
 // VoiceOn popup: a view over the state the service worker keeps. Every control sends one message.
-const { t } = VoiceOnUI;
+const { t, msg, format } = VoiceOnUI;
 const $ = (s) => document.querySelector(s);
 let tabId = null, tabUrl = '', tabTitle = '', onWatch = false;
 
@@ -52,6 +52,11 @@ let settings = null, loadingSettings = null, nextSettingsTry = 0;
 let refreshSettingsLabels = () => {};
 let focusTranslator = route() === 'video';
 
+function showMessage(el, key, args) {
+  el.voiceOnMessage = key ? msg(key, args) : '';
+  el.textContent = format(el.voiceOnMessage);
+}
+
 function setSlider(id, value, format) {
   const input = $(`#${id}`);
   input.value = value;
@@ -85,8 +90,10 @@ function render(s) {
     VoiceOnUI.translateDocument(document);
     $('#ui-language').value = VoiceOnUI.language;
     refreshSettingsLabels();
-    for (const id of ['start-status', 'cache-error']) $('#' + id).hidden = true;
-    $('#tr-status').textContent = '';
+    for (const id of ['start-status', 'cache-error', 'tr-status']) {
+      const el = $('#' + id);
+      el.textContent = format(el.voiceOnMessage);
+    }
     $('#config-error').textContent = t('configFailed');
   }
   state = s;
@@ -205,7 +212,7 @@ async function init() {
     } else {
       $('#host-missing').hidden = !r?.missingHost;
       $('#start-status').hidden = !!r?.missingHost;
-      $('#start-status').textContent = t('startFailed', { reason: r?.message || t('noReply') });
+      showMessage($('#start-status'), 'startFailed', { reason: r?.reason || r?.message || msg('noReply') });
     }
   };
   for (const lang of ['ru', 'en']) {
@@ -304,7 +311,7 @@ function initTranslator(config) {
     const values = kind.value === saved.kind ? saved : presets[kind.value];
     address.value = values?.base_url || '';
     model.value = values?.model || '';
-    key.value = ''; keyOrigin = null; status.textContent = '';
+    key.value = ''; keyOrigin = null; showMessage(status);
     describe();
   }
   kind.value = config.translator.kind;
@@ -314,30 +321,30 @@ function initTranslator(config) {
   address.oninput = () => {
     const url = endpoint(address.value.trim());
     if (key.value && url && url.origin !== keyOrigin) { key.value = ''; keyOrigin = null; }
-    status.textContent = ''; describe();
+    showMessage(status); describe();
   };
-  model.oninput = () => { status.textContent = ''; };
-  key.oninput = () => { keyOrigin = endpoint(address.value.trim())?.origin; status.textContent = ''; };
+  model.oninput = () => { showMessage(status); };
+  key.oninput = () => { keyOrigin = endpoint(address.value.trim())?.origin; showMessage(status); };
   save.onclick = async () => {
     const k = kind.value;
     if (presets[k] && !endpoint(address.value.trim())) {
-      status.textContent = t('invalidUrl'); address.focus(); return;
+      showMessage(status, 'invalidUrl'); address.focus(); return;
     }
     const translator = { kind: k };
     if (presets[k]) Object.assign(translator, { base_url: address.value.trim(), model: model.value.trim() });
     else if (k === config.translator.kind && config.translator.model) translator.model = config.translator.model;
     if (k === 'openai') translator.api_key = key.value.trim();
-    busy(true); status.textContent = t('saving');
+    busy(true); showMessage(status, 'saving');
     const result = await send({ type: 'set-config', translator }).catch(() => null);
     if (settings !== config) return;
     busy(false);
     if (!result?.translator) {
-      status.textContent = t('saveFailed', { reason: result?.error || t('noServerReply') });
+      showMessage(status, 'saveFailed', { reason: result?.reason || result?.error || msg('noServerReply') });
       return;
     }
     config.translator = result.translator;
     kind.value = result.translator.kind;
-    fill(); status.textContent = t('saved');
+    fill(); showMessage(status, 'saved');
   };
 }
 
@@ -361,7 +368,7 @@ function initCache(config) {
     if (settings !== config) return;
     if (result?.dub_cache) config.dub_cache = result.dub_cache;
     else {
-      error.textContent = t('cacheFailed', { reason: result?.error || t('noServerReply') });
+      showMessage(error, 'cacheFailed', { reason: result?.reason || result?.error || msg('noServerReply') });
       error.hidden = false;
     }
     drawCache(config.dub_cache);

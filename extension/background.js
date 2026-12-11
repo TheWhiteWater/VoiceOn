@@ -7,6 +7,7 @@ const platform = createWorkerPlatform(service, publish, () => videoDubbing.video
 const pageReader = createPageReader({ prefs, service, publish, platform });
 const videoDubbing = createVideoDubbing({ prefs, service, publish, platform }, createYouTubePage(platform));
 const restored = workerSession.restore().then(({ reading, dub }) => {
+  chrome.action.setTitle({ title: VoiceOnUI.t('actionTitle') });
   pageReader.restore(reading);
   videoDubbing.restore(dub);
   videoDubbing.resumePolling();
@@ -80,9 +81,11 @@ function updateMenuLanguage() {
   chrome.contextMenus.update('read-page', { title: t('contextPage') });
 }
 
+// Wake the worker at browser startup to restore the explicitly selected toolbar language.
+chrome.runtime.onStartup.addListener(() => restored);
+
 chrome.runtime.onInstalled.addListener(async () => {
   await restored;
-  chrome.action.setTitle({ title: VoiceOnUI.t('actionTitle') });
   // the scripts left in open YouTube pages by the version before are cut off from the extension (they let go of the
   // video and take their button away, dub.js and yt.js): this version puts its own in, without a page reload
   chrome.tabs.query({ url: 'https://www.youtube.com/*' }).then((tabs) => {

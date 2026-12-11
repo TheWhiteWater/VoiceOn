@@ -53,14 +53,17 @@ function createWorkerPlatform(service, publish, currentVideo) {
     catch (e) {                                   // "Specified native messaging host not found." and the like
       return { ok: false, missingHost: /not found|forbidden/i.test(e.message), message: e.message };
     }
-    if (!r?.ok) return { ok: false, message: r?.code === 'installFirst' ? VoiceOnUI.t('installFirst', { folder: r.folder })
-      : VoiceOnUI.format(VoiceOnUI.fromPrevious(r?.message, ['installFirst'])) || VoiceOnUI.t('helperSilent') };
+    if (!r?.ok) {
+      const reason = r?.code === 'installFirst' ? VoiceOnUI.msg('installFirst', { folder: r.folder })
+        : VoiceOnUI.fromPrevious(r?.message, ['installFirst']) || VoiceOnUI.msg('helperSilent');
+      return { ok: false, reason, message: VoiceOnUI.format(reason) };
+    }
     service.starting = true; service.server = 'loading'; publish(false);
     for (let i = 0; i < 90 && await checkServer() !== 'ok'; i++) await sleep(1000);
     service.starting = false;
     if (service.server !== 'ok') service.server = 'down';
     badge(service.server === 'down'); publish(false);
-    return service.server === 'ok' ? { ok: true } : { ok: false, message: VoiceOnUI.t('serverTimeout') };
+    return service.server === 'ok' ? { ok: true } : { ok: false, reason: VoiceOnUI.msg('serverTimeout'), message: VoiceOnUI.t('serverTimeout') };
   }
 
   // The error log (docs/spec/video-dub.md, «Журнал ошибок»): every error goes to the server's logs/errors.log with its
@@ -98,7 +101,7 @@ function createWorkerPlatform(service, publish, currentVideo) {
       const data = await r.json();
       return r.ok ? data : { error: data.detail || String(r.status) };
     } catch {
-      return { error: VoiceOnUI.t('localUnavailable') };
+      return { error: VoiceOnUI.t('localUnavailable'), reason: VoiceOnUI.msg('localUnavailable') };
     }
   }
 

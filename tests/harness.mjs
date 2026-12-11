@@ -188,7 +188,7 @@ export class Bench {
     const chrome = {
       runtime: {
         id: 'ext', getManifest: () => this.manifest, getURL: (f) => 'chrome-extension://ext/' + f,
-        onMessage: { addListener: (f) => this.listeners.push(f) }, onInstalled: { addListener: (f) => this.installed.push(f) },
+        onMessage: { addListener: (f) => this.listeners.push(f) }, onStartup: ev('startup'), onInstalled: { addListener: (f) => this.installed.push(f) },
         sendMessage: async (m) => { if (m.to === 'player') {   // Chrome closes a silent offscreen document (bench.offscreen)
           if (!bench.offscreen) throw new Error('Could not establish connection. Receiving end does not exist.');
           bench.player.push(m); return true; } return undefined; },

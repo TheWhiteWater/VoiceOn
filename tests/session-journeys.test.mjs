@@ -198,6 +198,9 @@ test('upgrading and switching the interface preserves the article and speech pre
   assert.match(bench.actionTitle, /прочитать/);
   const invalid = await bench.fromPopup({ type: 'set-ui-language', language: 'fr' });
   assert.equal(invalid.uiLanguage, 'ru');
+  bench.actionTitle = '';
   bench.boot();
+  await bench.fire('startup');
+  assert.equal(bench.actionTitle, 'VoiceOn: прочитать страницу');
   assert.equal((await readState(bench)).uiLanguage, 'ru');
 });
