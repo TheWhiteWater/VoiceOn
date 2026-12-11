@@ -8,7 +8,7 @@ plays the voice over the video, in sync. It also reads web pages aloud.
 
 Speech synthesis runs on your computer. Translation starts with a local OpenAI-compatible endpoint that you supply.
 If you choose a cloud provider, it receives the captions or recognized speech used for translation.
-VoiceOn requires no account of its own. [How VoiceOn uses and stores data](extension/PRIVACY.md)
+VoiceOn requires no account of its own. The extension's controls are currently in Russian. [How VoiceOn uses and stores data](extension/PRIVACY.md)
 
 > Русская документация: [README.ru.md](README.ru.md)
 >
@@ -54,7 +54,7 @@ The installer prepares a CPU environment, the Russian and English Silero voices,
 3. On an article, choose **Читать страницу** to read the page or **Читать выделенное** to read your selection. Open **Настройки → Чтение** to set your preferred voice and speed for each language.
 4. On YouTube, open VoiceOn next to the player’s captions button. Choose the dubbing language and voice there. For videos that need translation, open **Переводчик и хранение**, then enter the URL and model name of your running local translator or configure your chosen cloud provider. The installer supplies the speech models. You supply the translator.
 
-The installer registers a native helper for Chrome and Chromium, including before the first launch of either browser. For an extension installed from the Chrome Web Store, pass its 32-letter ID from `chrome://extensions` using `sh install.sh --extension-id ID`. To register the helper again after moving the checkout, run `sh native/install.sh` (or `sh native/install.sh ID` for a store installation) and reload the extension.
+The installer registers a native helper for Chrome and Chromium, including before the first launch of either browser. If you load the release ZIP from another folder or install a store build, copy its 32-letter ID from `chrome://extensions`. Run `sh native/install.sh ID` in the VoiceOn checkout and reload the extension. For an initial installation with that ID, run `sh install.sh --extension-id ID`. To register the helper again after moving the checkout, run `sh native/install.sh` (or `sh native/install.sh ID` for a store installation) and reload the extension.
 
 ## Watch together with your agent (MCP)
 
