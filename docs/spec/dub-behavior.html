@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Поведение озвучки</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an engineer's behaviour sheet, calm and exact, for one decision: is this how the dub must behave?
+   IDEA: a survey map of the app: states are places, events are routes, the route that broke is drawn in magenta.
+   PICTURE: the state map of the dub mode, then the one journey (jump into what is not voiced) across four lanes.
+   COLOUR and TYPE: survey map: land ground, sea panels, contour brown lines, magenta for the route under discussion; Overpass.
+   LAYOUT: finding and counts, the map full width, the journey, then every scenario as a filterable table, questions last. */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e6eef0);--sea:light-dark(#dff0f5,#12303c);
+--line:light-dark(#a8551b,#d9925a);--mute:light-dark(#4d5f68,#9fb2ba);--hot:light-dark(#d6127e,#ff5fae);--ok:light-dark(#1f7a4d,#5fd19a);
+--warn:light-dark(#b0590b,#f0a35a);--card:light-dark(#ffffff,#132a35);--rule:light-dark(#e3e1d3,#24404d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(28px,4vw,44px);line-height:1.08;margin:0 0 14px;text-wrap:balance;max-width:32ch}
+h2{font-weight:800;font-size:24px;line-height:1.15;margin:0 0 8px}
+.lede{max-width:68ch;color:var(--mute);margin:0}
+.counts{display:flex;flex-wrap:wrap;gap:12px 32px;margin-top:22px}
+.counts div{display:flex;flex-direction:column}.counts b{font-size:32px;font-weight:800;line-height:1}
+.counts span{font-size:14px;color:var(--mute)}
+.map{background:var(--sea);border-radius:14px;padding:clamp(12px,2vw,24px)}
+figure{margin:0}svg{display:block;width:100%;height:auto;color:var(--ink)}
+.scroll{overflow-x:auto}@media(max-width:900px){.scroll svg{min-width:880px}}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:80ch}
+.node rect{fill:var(--card);stroke:var(--line);stroke-width:1.5}.node text{font:600 13px Overpass,sans-serif;fill:currentColor}
+.node .sub{font:400 11.5px Overpass,sans-serif;fill:var(--mute)}
+.e{fill:none;stroke:var(--line);stroke-width:1.6}.e.hot{stroke:var(--hot);stroke-width:2.6}
+.lbl{font:400 12px Overpass,sans-serif;fill:currentColor}.lbl.hot{fill:var(--hot);font-weight:600}
+.node.hot rect{stroke:var(--hot);stroke-width:2.6}
+.note{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin-top:14px}
+.note p{margin:0;background:var(--card);border-radius:10px;padding:12px 14px;font-size:15px}
+.lane{font:600 12.5px Overpass,sans-serif;fill:var(--mute)}.step text{font:400 12px Overpass,sans-serif;fill:currentColor}
+.step rect{fill:var(--card);stroke:var(--line)}.step.hot rect{stroke:var(--hot);stroke-width:2}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.filters button{font:600 14px Overpass,sans-serif;min-height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--rule);
+background:var(--card);color:var(--ink);cursor:pointer}.filters button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.filters button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+table{width:100%;border-collapse:collapse;font-size:14.5px;background:var(--card);border-radius:12px;overflow:hidden}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--rule)}
+td{padding:12px;border-bottom:1px solid var(--rule);vertical-align:top}tr:last-child td{border-bottom:0}
+td:first-child{font-weight:600;width:22%}td.msg{font-style:italic;color:var(--mute)}
+.tag{display:inline-block;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:10px;margin-bottom:4px;white-space:nowrap}
+.tag.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.tag.diff{color:var(--hot);background:color-mix(in srgb,var(--hot) 14%,transparent)}
+.tag.unk{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
+.small{font-size:13px;color:var(--mute)}
+ol.q{padding-left:22px;max-width:80ch}ol.q li{margin-bottom:10px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:8.5em;text-align:start;width:auto}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-weight:600;font-style:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+<section class="band"><div class="wrap">
+<h1>Включил озвучку — плеером управляет VoiceOn: ролик играет только там, где озвучка готова</h1>
+<p class="lede">Версия 7 по твоей схеме. Пока режим включён, ролик идёт только от плейхеда с готовым запасом озвучки в 3 минуты. Пока человек смотрит, сервер озвучивает дальше. Ошибки режим не выключают. Одобрено 2026-12-06 и сделано в 0.16; колонка «Сейчас в 0.15» — как было до этого.</p>
+<div class="counts" id="counts"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap map">
+<h2>Замер: весь ролик сразу или запас 3 минуты</h2>
+<p class="lede" style="color:var(--ink)" id="measure">Часовой урок на YouTube (51:37), перевод на русский, голос OmniVoice на видеокарте, 103 куска. Субтитры и перевод первой пачки — 23 с. Первый кусок готов через 30 с. <b>3 минуты от плейхеда — через 54 с.</b> <b>Весь ролик — 9 мин 51 с</b>: озвучка идёт в 5,2 раза быстрее самого ролика.<br><br>Вывод: ждать весь ролик — около 10 минут на час видео, для старта долго. С запасом 3 минуты ролик стартует меньше чем через минуту, а дальше сервер озвучивает в 5 раз быстрее просмотра, так что запас только растёт, и через ~10 минут готово всё — плейхед уже не важен. Варианты сходятся: стартуем по 3 минутам, весь ролик доделывается в фоне сам. Предлагаю так.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap map">
+<h2>Карта состояний</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1000 400" role="img" aria-label="Четыре состояния режима озвучки: выкл, ждём озвучку, смотрим с озвучкой, пауза">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--line)"/></marker>
+<marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--hot)"/></marker></defs>
+<path class="e" d="M140 210H228" marker-end="url(#a)"/><text class="lbl" x="184" y="200" text-anchor="middle">включил</text>
+<path class="e" d="M80 180V30H730V58" marker-end="url(#a)"/><text class="lbl" x="96" y="22">включил, а озвучка уже сделана целиком</text>
+<path class="e hot" d="M420 168V95H618" marker-end="url(#h)"/><text class="lbl hot" x="412" y="112" text-anchor="end">3 мин от плейхеда готовы:</text><text class="lbl hot" x="412" y="128" text-anchor="end">VoiceOn сам жмёт play</text>
+<path class="e hot" d="M640 124V200H452" marker-end="url(#h)"/><text class="lbl hot" x="468" y="220">доиграл до неозвученного</text><text class="lbl hot" x="468" y="236">или перемотал, где нет 3 мин</text>
+<path class="e" d="M260 252V295H320V254" marker-end="url(#a)"/><text class="lbl" x="252" y="276" text-anchor="end">play или перемотка:</text><text class="lbl" x="252" y="292" text-anchor="end">снова пауза, ждём</text>
+<path class="e" d="M700 124V298" marker-end="url(#a)"/><text class="lbl" x="708" y="215">пауза</text>
+<path class="e" d="M800 298V126" marker-end="url(#a)"/><text class="lbl" x="808" y="205">play (запас есть)</text><text class="lbl" x="808" y="220">или перемотка</text><text class="lbl" x="808" y="235">в озвученное</text>
+<path class="e" d="M618 330H400V254" marker-end="url(#a)"/><text class="lbl" x="420" y="350">play, а 3 мин впереди нет</text>
+<g class="node"><rect x="20" y="180" width="120" height="60" rx="10"/><text x="80" y="206" text-anchor="middle">Выкл</text><text class="sub" x="80" y="224" text-anchor="middle">ролик как есть</text></g>
+<g class="node hot"><rect x="230" y="170" width="220" height="82" rx="10"/><text x="340" y="198" text-anchor="middle">Ждём озвучку</text><text class="sub" x="340" y="217" text-anchor="middle">ролик на паузе, на плеере:</text><text class="sub" x="340" y="234" text-anchor="middle">«Озвучено 1:20 из 3:00»</text></g>
+<g class="node"><rect x="620" y="60" width="220" height="62" rx="10"/><text x="730" y="86" text-anchor="middle">Смотрим с озвучкой</text><text class="sub" x="730" y="104" text-anchor="middle">сервер озвучивает дальше</text></g>
+<g class="node"><rect x="620" y="300" width="220" height="62" rx="10"/><text x="730" y="326" text-anchor="middle">Пауза</text><text class="sub" x="730" y="344" text-anchor="middle">поставил человек</text></g>
+</svg></div>
+<figcaption>Четыре состояния. Без озвучки ролик не играет никогда: состояния «смотрим с оригиналом» больше нет.</figcaption>
+</figure>
+<div class="note">
+<p><b>Правило старта.</b> Ролик играет, только если от плейхеда подряд озвучено 3 минуты (или всё до конца ролика, если осталось меньше). Одно правило для включения, перемотки и play после паузы.</p>
+<p><b>Во время просмотра</b> ролик встаёт, только если плейхед дошёл до неозвученного. Пока запас больше нуля — играет, сервер догоняет.</p>
+<p><b>Выключает режим только человек</b> — выключателем в панели. Ошибка, перезапуск сервера, переход на другое видео режим не выключают; сбой — сообщение «Сбой озвучки, пробую снова» и ожидание.</p>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Путь: перемотка в неозвученное</h2>
+<figure class="map">
+<div class="scroll"><svg viewBox="0 0 1000 300" role="img" aria-label="Перемотка в неозвученное: расширение ставит паузу, сервер озвучивает 3 минуты от этого места, расширение само жмёт play">
+<defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--line)"/></marker></defs>
+<g stroke="var(--rule)"><line x1="0" y1="70" x2="1000" y2="70"/><line x1="0" y1="140" x2="1000" y2="140"/><line x1="0" y1="210" x2="1000" y2="210"/></g>
+<text class="lane" x="6" y="40">Человек</text><text class="lane" x="6" y="110">YouTube</text><text class="lane" x="6" y="180">Расширение</text><text class="lane" x="6" y="250">Сервер</text>
+<g class="step"><rect x="110" y="18" width="150" height="40" rx="8"/><text x="185" y="42" text-anchor="middle">перемотал на 16:40</text></g>
+<g class="step hot"><rect x="280" y="158" width="180" height="40" rx="8"/><text x="370" y="176" text-anchor="middle">нет 3 мин: пауза,</text><text x="370" y="191" text-anchor="middle">«Озвучено 0:00 из 3:00»</text></g>
+<g class="step"><rect x="280" y="88" width="180" height="40" rx="8"/><text x="370" y="112" text-anchor="middle">ролик стоит на 16:40</text></g>
+<g class="step"><rect x="480" y="228" width="200" height="40" rx="8"/><text x="580" y="246" text-anchor="middle">бросает текущее, озвучивает</text><text x="580" y="261" text-anchor="middle">3 мин от 16:40, потом дальше</text></g>
+<g class="step"><rect x="700" y="158" width="130" height="40" rx="8"/><text x="765" y="176" text-anchor="middle">3 мин готовы:</text><text x="765" y="191" text-anchor="middle">жмёт play</text></g>
+<g class="step"><rect x="850" y="88" width="140" height="40" rx="8"/><text x="920" y="104" text-anchor="middle">играет с 16:40</text><text x="920" y="119" text-anchor="middle">с озвучкой</text></g>
+<g class="e"><path d="M260 38H300V156" marker-end="url(#b)"/><path d="M370 158V130" marker-end="url(#b)"/><path d="M460 185H580V226" marker-end="url(#b)"/>
+<path d="M680 248H765V200" marker-end="url(#b)"/><path d="M830 178H920V130" marker-end="url(#b)"/></g>
+<text class="lbl" x="474" y="178">«плейхед на 16:40»</text><text class="lbl" x="690" y="240">куски готовы</text>
+<text class="lbl" x="600" y="296" text-anchor="middle" id="seekwait">оценка ≈ 30–40 с (6 кусков при скорости 5,2×); после кода замерю тестом</text>
+</svg></div>
+<figcaption>Если человек жмёт play в YouTube, пока идёт ожидание, VoiceOn снова ставит паузу и показывает то же сообщение.</figcaption>
+</figure>
+</div></section>
+
+
+<section class="band" style="padding-top:0"><div class="wrap map">
+<h2>Интерфейс расширения: два независимых инструмента</h2>
+<figure>
+<div class="scroll"><svg viewBox="0 0 1000 330" role="img" aria-label="Чтение страниц и озвучка видео: разные кнопки, разные состояния, разный звук">
+<defs><marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--line)"/></marker></defs>
+<text class="lane" x="40" y="28">ЧТЕНИЕ СТРАНИЦ — любые сайты, кроме ролика YouTube</text>
+<text class="lane" x="560" y="28">ОЗВУЧКА ВИДЕО — только ролик YouTube</text>
+<line x1="500" y1="10" x2="500" y2="320" stroke="var(--hot)" stroke-width="2" stroke-dasharray="6 6"/>
+<g class="step"><rect x="40" y="48" width="200" height="56" rx="8"/><text x="140" y="72" text-anchor="middle">кнопка расширения (попап)</text><text x="140" y="90" text-anchor="middle">читать · пауза · абзацы</text></g>
+<g class="step"><rect x="260" y="48" width="200" height="56" rx="8"/><text x="360" y="72" text-anchor="middle">Alt+Shift+R, Alt+Shift+S,</text><text x="360" y="90" text-anchor="middle">меню правой кнопки</text></g>
+<g class="step"><rect x="140" y="150" width="220" height="50" rx="8"/><text x="250" y="180" text-anchor="middle">состояние чтения</text></g>
+<g class="step"><rect x="140" y="246" width="220" height="50" rx="8"/><text x="250" y="268" text-anchor="middle">свой звук: голос Silero,</text><text x="250" y="284" text-anchor="middle">подсветка абзаца</text></g>
+<g class="step"><rect x="560" y="48" width="400" height="56" rx="8"/><text x="760" y="72" text-anchor="middle">кнопка VoiceOn на плеере YouTube</text><text x="760" y="90" text-anchor="middle">вкл/выкл · язык · голос · субтитры · громкость</text></g>
+<g class="step"><rect x="650" y="150" width="220" height="50" rx="8"/><text x="760" y="172" text-anchor="middle">состояние озвучки</text><text x="760" y="188" text-anchor="middle">(4 состояния выше)</text></g>
+<g class="step"><rect x="650" y="246" width="220" height="50" rx="8"/><text x="760" y="268" text-anchor="middle">своя дорожка + управление</text><text x="760" y="284" text-anchor="middle">плеером YouTube</text></g>
+<g class="e"><path d="M140 104V125H250V148" marker-end="url(#c)"/><path d="M360 104V125H250V148" marker-end="url(#c)"/><path d="M250 200V244" marker-end="url(#c)"/>
+<path d="M760 104V148" marker-end="url(#c)"/><path d="M760 200V244" marker-end="url(#c)"/></g>
+<text class="lbl hot" x="500" y="324" text-anchor="middle">не трогают друг друга</text>
+</svg></div>
+<figcaption>Сейчас это одно общее состояние: «Озвучить выделенное» в любой вкладке выключает озвучку, а «Читать» в попапе и Alt+Shift+R на YouTube запускают озвучку видео. Разделяю.</figcaption>
+</figure>
+<div class="note">
+<p><b>Попап</b> — чтение страниц: транспорт по абзацам, скорость, громкость, голоса Silero. Ниже раздел «Озвучка видео»: строка о её состоянии (без кнопок управления), кто переводит и сколько места на диске отдать под озвучки. На ролике YouTube кнопка «Читать» неактивна, с подсказкой про кнопку на плеере.</p>
+<p><b>Панель на плеере</b> — управление озвучкой этого ролика: выключатель, язык, голос, источник субтитров, наши субтитры, громкость озвучки и оригинала. Переводчик и кэш остаются в попапе: ключ API не должен вводиться в страницу YouTube, где его видят её скрипты.</p>
+<p><b>Сочетания клавиш и меню</b> — только для чтения. На ролике YouTube «Читать страницу вслух» и Alt+Shift+R ничего не делают; выделенный текст (например, комментарий) читать можно.</p>
+</div>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Все сценарии</h2>
+<p class="small">«Как проверяю»: <b>стенд</b> — настоящий код расширения на поддельном YouTube и сервере, в каждом прогоне тестов; <b>сквозной</b> — настоящее расширение в Chromium на живом YouTube; <b>вручную</b> — твоя проверка в Chrome по списку. «Сейчас» — что делает версия 0.15.</p>
+<div class="filters" id="f" role="group" aria-label="Фильтр сценариев"></div>
+<table class="stack"><thead><tr><th>Сценарий</th><th>Что должно происходить</th><th>Что видит человек</th><th>Сейчас в 0.15</th><th>Как проверяю</th></tr></thead><tbody id="rows"></tbody></table>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Решено с тобой</h2>
+<ol class="q">
+<li><b>Озвучка включается на каждом видео отдельно:</b> люди смотрят и ролики на своём языке, их тормозить незачем. Для видео, где её включили, режим помнится — при возврате и после перезагрузки вкладки.</li>
+<li><b>Кэш на диске с пределом</b> в попапе, раздел «Озвучка видео» (2, 5, 10 или 20 ГБ, по умолчанию 5), старые озвучки стираются.</li>
+<li><b>Режим фокуса:</b> ушёл с вкладки или свернул окно — ролик с озвучкой на паузе.</li>
+<li><b>Чтение страниц возвращается как было</b> до озвучки видео: попап, клавиши и меню — только для текста. YouTube — отдельная часть со своей кнопкой на плеере. Alt+Shift+R на ролике ничего не делает.</li>
+</ol>
+</div></section>
+
+<script>
+{
+const S = [
+ ['Интерфейс','Открыл попап на ролике YouTube','Попап не управляет видео: строка «Озвучка видео — кнопка на плеере» и состояние (ждём / играет / выкл). Кнопок «абзац назад/вперёд» нет.','«Озвучка видео: озвучено 1:20 из 3:00»','diff|Попап показывает озвучку кнопками абзацев','стенд'],
+ ['Интерфейс','Alt+Shift+R или «Читать страницу вслух» на ролике YouTube','Ничего не происходит: это команды чтения страниц.','—','diff|Запускают озвучку видео','стенд'],
+ ['Интерфейс','Озвучить выделенное в другой вкладке, пока шла озвучка видео','Ролик уже на паузе (ушёл с вкладки — режим фокуса); чтение идёт; режим озвучки видео не выключается.','—','diff|Озвучка видео выключалась','стенд'],
+ ['Интерфейс','Включил озвучку во второй вкладке YouTube','Одна озвучка за раз: в первой вкладке режим выключается с сообщением на её плеере, во второй — ожидание.','в первой: «Озвучка перешла в другую вкладку»','unk|Не проверено','стенд'],
+ ['Интерфейс','Настройки перевода (кто переводит)','В попапе, раздел «Озвучка видео»: ключ API не вводится в страницу YouTube.','—','ok|','вручную'],
+ ['Старт','Включил озвучку, ролик ещё не озвучивался','Пауза. Сервер берёт субтитры (или распознаёт речь), переводит и озвучивает от плейхеда. Набралось 3 минуты подряд — VoiceOn сам жмёт play.','«Готовлю озвучку: перевод…», потом «Озвучено 1:20 из 3:00» — на плеере','diff|Стартует после 1 минуты; на плеере сообщения нет','стенд + сквозной'],
+ ['Старт','Включил, озвучка уже сделана целиком','Сразу играет с озвучкой.','—','ok|','стенд'],
+ ['Старт','Включил, осталось меньше 3 минут до конца','Ждём, пока озвучено всё до конца, потом play.','«Озвучено 0:40 из 1:10»','diff|Правило «1 минута»','стенд'],
+ ['Старт','Во время ожидания нажал play в YouTube','VoiceOn сразу снова ставит паузу. Ролик без озвучки не играет.','То же сообщение с прогрессом','diff|Ролик шёл с оригиналом','стенд + сквозной'],
+ ['Старт','Во время ожидания перемотал','Ждём 3 минуты от нового места; сервер переключается туда.','«Озвучено 0:00 из 3:00»','unk|Место серверу сообщается; паузы нет','стенд'],
+ ['Старт','У ролика нет субтитров','Распознавание речи на видеокарте, дальше как обычно.','«Распознаю речь, 30%»','ok|','сквозной'],
+ ['Старт','Выключил во время ожидания','Пауза снимается не нами — ролик остаётся как есть (на паузе); режим выключен.','—','ok|','стенд'],
+ ['Просмотр','Перемотка в озвученное, впереди есть 3 минуты','Играет дальше, озвучка встаёт на ту же секунду.','—','ok|','стенд'],
+ ['Просмотр','Перемотка туда, где озвучено меньше 3 минут','Пауза, ждём, пока от плейхеда будет 3 минуты, потом play сам.','«Озвучено 1:05 из 3:00»','diff|Играл оригинал или падал с ошибкой','стенд + сквозной'],
+ ['Просмотр','Плейхед дошёл до неозвученного (сервер не успел)','Пауза на этом месте, ждём 3 минуты, play сам. При скорости озвучки ×5 случается только после перемоток.','«Озвучено 0:20 из 3:00»','diff|Играл оригинал','стенд'],
+ ['Просмотр','Пауза человеком, потом play','Если от плейхеда есть 3 минуты — играет; если нет — ожидание.','при ожидании — прогресс','unk|Play проходит всегда','стенд'],
+ ['Просмотр','Скорость 1,25×–2×','Озвучка идёт с той же скоростью. Запас считается в секундах ролика.','—','ok|','стенд'],
+ ['Просмотр','Ролик закончился','Озвучка заканчивается с ним; режим остаётся включённым.','—','unk|Не проверено','стенд'],
+ ['YouTube','Пауза кнопкой или пробелом YouTube','Ролик встаёт, озвучка тоже. Это пауза человека, её не снимаем.','—','ok|','сквозной'],
+ ['YouTube','Ползунок громкости YouTube','Не трогаем. Оригинал приглушаем своим маршрутом звука.','—','ok|','сквозной'],
+ ['YouTube','Реклама посреди ролика','Не мешаем рекламе; озвучка молчит; после рекламы — по правилу запаса.','—','unk|Не проверено','стенд'],
+ ['Настройки','Сменил язык или голос','Новая озвучка от плейхеда: ожидание 3 минут, как при старте.','«Готовлю озвучку на английском»','diff|Паузы нет','стенд'],
+ ['Настройки','Переключатель «Показывать субтитры» и громкости в панели','Меняются сразу, выключенные субтитры остаются выключенными.','—','ok|','стенд'],
+ ['Сбои','Ошибка в одном отрезке на сервере','Сервер пробует ещё дважды, потом отрезок звучит оригиналом (пропуск) и считается готовым; задача не падает; ошибка в журнал.','если ждём это место: «Сбой озвучки этого места — звучит оригинал»','diff|Задача падала, режим выключался','тест сервера'],
+ ['Сбои','Задача на сервере упала целиком','Режим остаётся; через 5 с задача заводится заново, сделанное берётся с диска.','«Сбой озвучки, пробую снова»','diff|Режим выключался','стенд'],
+ ['Сбои','Сервер перезапущен','Загруженное играет; задача заводится заново.','—','ok|','стенд + сквозной'],
+ ['Сбои','Сервер не отвечает','Загруженное доигрывает, дальше ожидание; сервер вернулся — продолжаем.','«Нет связи с сервером озвучки, жду»','diff|Через минуту режим выключался','стенд'],
+ ['Сбои','Кусок дорожки не загрузился','Повтор; пока нет — ожидание на этом месте.','«Нет связи с сервером озвучки, жду»','diff|Режим выключался','стенд'],
+ ['Переходы','Перешёл на другое видео в той же вкладке','Озвучка включается на каждом видео отдельно: новое видео играет как есть, без паузы. Вернулся к видео, где озвучка была включена, — она снова включена (ожидание 3 минут, если запаса нет).','—','diff|Режим выключался с ошибкой','стенд'],
+ ['Переходы','Перезагрузил вкладку','Режим помнится для этого видео; озвучка берётся с диска; ожидание, только если от плейхеда нет 3 минут.','—','diff|Режим теряется','стенд'],
+ ['Переходы','Ушёл на другую вкладку, свернул окно или закрыл вкладку во время озвучки','Режим фокуса: ролик с озвучкой встаёт на паузу. Вернулся — стоит на паузе, play жмёт человек.','—','diff|Играет в фоне','стенд'],
+ ['Переходы','Место на диске под озвучки','Готовые озвучки хранятся на диске до предела из настроек (по умолчанию 5 ГБ ≈ 50 часов: час ролика ≈ 100 МБ); сверх предела стираются те, что дольше всего не открывали.','в попапе: «Кэш до 5 ГБ» и сколько занято','diff|Копятся без предела (сейчас 483 МБ)','тест сервера'],
+ ['Переходы','Обновили расширение','Старые скрипты отпускают ролик; новые подхватывают режим.','—','unk|Подхват не проверен','стенд'],
+ ['Переходы','Вкладка в фоне, Chrome усыпил расширение','Озвучка продолжается; проснувшись, расширение подхватывает состояние.','—','ok|','стенд'],
+ ['Переходы','Вторая вкладка YouTube','Управляем только той вкладкой, где включили.','—','unk|Не проверено','стенд'],
+];
+const K = { ok: 'совпадает', diff: 'расходится', unk: 'не проверено / частично' };
+const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const groups = ['Все', ...new Set(S.map((r) => r[0]))];
+let cur = 'Все';
+const n = (k) => S.filter((r) => r[4].startsWith(k)).length;
+document.getElementById('counts').innerHTML = [[S.length, 'сценариев'], [n('ok'), 'совпадают с 0.15'], [n('diff'), 'расходятся с 0.15'], [n('unk'), 'не проверены или частично']]
+  .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+const draw = () => {
+  document.getElementById('f').innerHTML = groups.map((g) => `<button type="button" aria-pressed="${g === cur}" data-g="${esc(g)}">${esc(g)}</button>`).join('');
+  document.getElementById('rows').innerHTML = S.filter((r) => cur === 'Все' || r[0] === cur).map((r) => {
+    const [k, note] = r[4].split('|');
+    return `<tr><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td class="msg">${esc(r[3])}</td><td><span class="tag ${k}">${K[k]}</span>${note ? `<br><span class="small">${esc(note)}</span>` : ''}</td><td>${esc(r[5])}</td></tr>`;
+  }).join('');
+};
+document.getElementById('f').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { cur = b.dataset.g; draw(); } });
+draw();
+}
+</script>
+</body></html>

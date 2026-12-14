@@ -9,7 +9,7 @@ in this separate process and environment (.venv-tts). Models load on first use a
   GET  /health   {"ok", "loaded": [...], "device", "vram_gb"}
   POST /synth    {"engine": "omnivoice", "text": "...", "lang": "ru", "voice": "female, middle-aged",
                   "duration": 8.0 (optional: speak exactly this many seconds)}  -> audio/wav
-  POST /synth_batch {"engine": "omnivoice", "items": [{"text", "lang", "voice", "duration"}, ...]}
+  POST /synth_batch {"engine": "omnivoice", "steps": 32 (default), 16 or 8, "items": [{"text", "lang", "voice", "duration"}, ...]}
                  -> {"sr", "audio": [base64 float32 little-endian, ...]}: one GPU call for the whole batch
   POST /asr      {"path": "16 kHz mono float32 file", "windows": [[start, end], ...] seconds, "lang": "zh" or null}
                  -> {"windows": [[{"text", "start", "end"}, ...] per window, seconds from its start], "language"}
@@ -20,6 +20,7 @@ from http.server import ThreadingHTTPServer
 
 # The GPU environment launches this file directly from its worker directory.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from configfile import DUB_STEPS
 from local_http import LoopbackRequestHandler
 
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
@@ -62,7 +63,8 @@ class OmniVoiceEngine:
              "uk": "Ukrainian", "ja": "Japanese", "ko": "Korean"}
     DEFAULT_VOICE = "female, middle-aged"
     # what the reference recording says: plain narration, 6-8 seconds
-    REF_TEXT = {"ru": "Добрый день. Сегодня я расскажу, как это устроено, и покажу всё на простом примере.",
+    REF_TEXT = {"uk": "Добрий день. Сьогодні я розповім, як це працює, і покажу все на простому прикладі.",
+                "ru": "Добрый день. Сегодня я расскажу, как это устроено, и покажу всё на простом примере.",
                 "en": "Good afternoon. Today I will explain how this works and show it on a simple example.",
                 "zh": "大家好。今天我来讲一讲这个是怎么工作的，并用一个简单的例子来演示。"}
     SEED = 7                      # the same description gives the same person on every machine that builds it
@@ -104,9 +106,13 @@ class OmniVoiceEngine:
                                 voice_clone_prompt=self.speaker(lang, voice), duration=duration)[0]
         return np.asarray(audio, dtype=np.float32), self.sr
 
-    def synth_batch(self, items):
+    def synth_batch(self, items, *, steps=32):
         """Several phrases in one generate() call: the model's fixed cost per call is paid once."""
-        audios = self.m.generate(text=[i["text"] for i in items],
+        temperatures = {i.get("position_temperature", 5.0) for i in items}
+        if len(temperatures) != 1 or not temperatures <= {0.0, 2.5, 5.0}:
+            raise ValueError("expected one supported position temperature per batch")
+        audios = self.m.generate(text=[i["text"] for i in items], num_step=steps,
+                                 position_temperature=temperatures.pop(),
                                  language=[self.LANGS.get(i.get("lang"), i.get("lang")) for i in items],
                                  voice_clone_prompt=[self.speaker(i.get("lang"), i.get("voice")) for i in items],
                                  duration=[i.get("duration") for i in items],
@@ -133,8 +139,11 @@ class WhisperEngine:
     def __init__(self):
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
         t = time.time()
-        self.proc = WhisperProcessor.from_pretrained(str(ASR_MODEL))
-        m = WhisperForConditionalGeneration.from_pretrained(str(ASR_MODEL), dtype=torch.float16)
+        folder = ASR_MODEL
+        if not (folder / "model.safetensors").is_file():
+            folder = pathlib.Path(__file__).resolve().parents[1] / ".venv-tts/voiceon-models/whisper"
+        self.proc = WhisperProcessor.from_pretrained(str(folder), local_files_only=True)
+        m = WhisperForConditionalGeneration.from_pretrained(str(folder), local_files_only=True, dtype=torch.float16)
         self.m = tie_output(m).to("cuda:0").eval()
         log.info("whisper loaded in %.1fs", time.time() - t)
 
@@ -241,13 +250,17 @@ class Handler(LoopbackRequestHandler):
     def batch(self):
         try:
             req = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            steps = req.get("steps", 32)
+            if type(steps) is not int or steps not in DUB_STEPS:
+                return self.json(422, {"detail": "steps must be 8, 16 or 32"})
             items = [i for i in req.get("items", []) if (i.get("text") or "").strip()]
             if not items:
                 return self.json(422, {"detail": "no items"})
             t = time.time()
             with gpu:
-                audios, sr = engine(req.get("engine", "omnivoice")).synth_batch(items)
-            log.info("batch of %d: %.1fs -> %.1fs audio", len(items), time.time() - t, sum(len(a) for a in audios) / sr)
+                audios, sr = engine(req.get("engine", "omnivoice")).synth_batch(items, steps=steps)
+            log.info("batch of %d: %.1fs -> %.1fs audio (%d steps)", len(items), time.time() - t,
+                     sum(len(a) for a in audios) / sr, steps)
             self.json(200, {"sr": sr, "audio": [base64.b64encode(a.astype("<f4").tobytes()).decode() for a in audios]})
         except KeyError as e:
             self.json(400, {"detail": str(e)})

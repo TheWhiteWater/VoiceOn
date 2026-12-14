@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page Reader</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body data-status="idle" data-server="unknown">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a.6.6 0 0 0 .9.5l10.2-6.5a.6.6 0 0 0 0-1L8.9 5a.6.6 0 0 0-.9.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M7 6v12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18 6.6v10.8a.6.6 0 0 1-.93.5L9.3 12.5a.6.6 0 0 1 0-1l7.77-5.4a.6.6 0 0 1 .93.5z" fill="currentColor"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M17 6v12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6 6.6v10.8a.6.6 0 0 0 .93.5l7.77-5.4a.6.6 0 0 0 0-1L6.93 6.1a.6.6 0 0 0-.93.5z" fill="currentColor"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 6.6a7 7 0 1 0 9.6 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><rect x="4" y="2.5" width="12.5" height="16" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M7.5 7.5h5.5M7.5 10.5h5.5M7.5 13.5h3" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><path d="M15.2 14.3v4.2h2.2l2.6 2.3v-8.8l-2.6 2.3z" fill="var(--accent)"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m9.5 3-.4 2-2 .9-1.8-.8-2 3.4L5 10v2.3L3.3 14l2 3.5 2-.7 2 .9.5 2.2h4.1l.5-2.2 2-.9 2 .7 2-3.5-1.7-1.7V10l1.7-1.5-2-3.4-1.8.8-2-.9-.4-2z"/><circle cx="11.9" cy="11.5" r="3.2"/></g></symbol>
+</svg>
+
+<header class="top">
+  <div class="brand"><svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg>Page Reader</div>
+  <button id="server" type="button" title="Check the server connection" data-i18n-title="checkServer"><i class="dot"></i><span id="server-label" data-i18n="connecting">Connecting…</span></button>
+</header>
+
+<main id="reader" hidden>
+  <section class="pane" aria-labelledby="title">
+    <h1 id="title" data-i18n="pageReader">Page reader</h1>
+    <p id="snippet" class="muted" hidden></p>
+    <div id="progress" hidden>
+      <div class="meta"><span id="counter"></span><span id="clock"></span></div>
+      <div class="bar" aria-hidden="true"><div id="fill"></div></div>
+    </div>
+    <div id="transport" class="transport">
+      <button id="prev" class="skip" type="button" title="Previous paragraph" data-i18n-title="previousParagraph" aria-label="Previous paragraph" data-i18n-aria="previousParagraph" hidden><svg><use href="#i-prev"/></svg></button>
+      <button id="play" class="primary" type="button"><svg aria-hidden="true"><use id="play-glyph" href="#i-play"/></svg><span id="play-label" data-i18n="readPage">Read page</span></button>
+      <button id="next" class="skip" type="button" title="Next paragraph" data-i18n-title="nextParagraph" aria-label="Next paragraph" data-i18n-aria="nextParagraph" hidden><svg><use href="#i-next"/></svg></button>
+    </div>
+    <button id="read-selection" class="secondary" type="button" title="Read the selected text aloud" data-i18n-title="selectionHint" data-i18n="readSelection">Read selection</button>
+    <button id="here" class="link" type="button" hidden data-i18n="readThisTab">Read this tab</button>
+    <p id="error" class="error" role="alert" hidden></p>
+  </section>
+  <section id="playback" class="pane sliders" aria-label="Playback" data-i18n-aria="playback">
+    <label><span><span data-i18n="speed">Speed</span><small id="rate-language"></small></span><input id="rate" type="range" min="0.7" max="2" step="0.05" value="1"><output id="rate-v" for="rate">1×</output></label>
+    <label><span data-i18n="volume">Volume</span><input id="volume" type="range" min="0" max="1" step="0.05" value="1"><output id="volume-v" for="volume">100%</output></label>
+  </section>
+</main>
+<section id="notice" class="pane" aria-labelledby="notice-title" hidden>
+  <h1 id="notice-title" data-i18n="serverDown">Server unavailable</h1>
+  <p id="notice-description" class="muted"></p>
+  <button id="start" class="primary" type="button"><svg aria-hidden="true"><use href="#i-power"/></svg><span id="start-label" data-i18n="startServer">Start server</span></button>
+  <p id="start-status" class="error" role="status" hidden></p>
+  <p id="host-missing" class="error" role="status" hidden><span data-i18n="helperBefore">To start the server from the browser, run </span><code id="host-install">sh native/install.sh</code><span data-i18n="helperAfter"> in the VoiceOn folder, then reload the extension.</span></p>
+  <details id="setup"><summary data-i18n="manualSetup">Installation and manual startup</summary>
+    <p><span data-i18n="setupBefore">In the VoiceOn folder, install the models with </span><code>sh install.sh --product page-reader</code><span data-i18n="setupBetween">. To start the server manually, run </span><code>.venv/bin/python server.py</code>.</p>
+  </details>
+</section>
+
+<footer id="reader-nav">
+  <a id="open-settings" href="#preferences"><svg aria-hidden="true"><use href="#i-gear"/></svg><span data-i18n="settings">Settings</span><span class="chevron" aria-hidden="true"></span></a>
+</footer>
+
+<main id="preferences-view" hidden>
+  <header class="settings-head">
+    <a id="back-to-reader" href="#" aria-label="Back to the reader" data-i18n-aria="backToReader"><span class="chevron back" aria-hidden="true"></span><span data-i18n="back">Back</span></a>
+    <h1 data-i18n="settings">Settings</h1>
+  </header>
+  <label class="field inline interface-language"><span data-i18n="interfaceLanguage">Interface language</span>
+    <select id="ui-language"><option value="en" lang="en">English</option><option value="ru" lang="ru">Русский</option></select>
+  </label>
+  <h2 id="reading-settings" class="section-heading" tabindex="-1" data-i18n="reading">Reading</h2>
+  <section id="reading-prefs" class="settings-content" aria-labelledby="reading-settings">
+    <label id="lang-row" class="field"><span data-i18n="textLanguage">Text language</span><select id="reading-language">
+      <option value="auto" data-i18n="autoDetect">Detect automatically</option><option value="ru" data-i18n="alwaysRussian">Always Russian</option><option value="en" data-i18n="alwaysEnglish">Always English</option>
+    </select></label>
+    <div id="voice-row">
+      <fieldset id="defaults-ru"><legend data-i18n="langRu">Russian</legend>
+        <label class="field inline"><span data-i18n="voice">Voice</span><select id="voice-ru" aria-label="Russian voice" data-i18n-aria="ruVoice"></select></label>
+        <label class="speed"><span data-i18n="speed">Speed</span><input id="rate-ru" type="range" min="0.7" max="2" step="0.05" value="1" aria-label="Russian reading speed" data-i18n-aria="ruSpeed"><output id="rate-ru-v" for="rate-ru">1×</output></label>
+      </fieldset>
+      <fieldset id="defaults-en"><legend data-i18n="langEn">English</legend>
+        <label class="field inline"><span data-i18n="voice">Voice</span><select id="voice-en" aria-label="English voice" data-i18n-aria="enVoice"></select></label>
+        <label class="speed"><span data-i18n="speed">Speed</span><input id="rate-en" type="range" min="0.7" max="2" step="0.05" value="1" aria-label="English reading speed" data-i18n-aria="enSpeed"><output id="rate-en-v" for="rate-en">1×</output></label>
+      </fieldset>
+    </div>
+  </section>
+</main>
+<script src="ui.js"></script>
+<script src="popup-common.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

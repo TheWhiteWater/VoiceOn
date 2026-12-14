@@ -110,3 +110,16 @@ test('shorts: the video id comes from ?v= or from /shorts/<id>', () => {
   assert.equal(ctx.ytVideoId({ pathname: '/embed/kLtOG3yK_Z4', search: '' }), 'kLtOG3yK_Z4');
   assert.equal(ctx.ytVideoId({ pathname: '/feed/subscriptions', search: '' }), '');
 });
+
+test('the measured generation cost and playback rate adapt the contiguous reserve', () => {
+  const first = {edges:E(20), ready:[0], t:0, cost:.2};
+  assert.equal(gate(first).ok, true);
+  assert.equal(gate(first).need, 18);
+  assert.equal(gate({...first,t:20}).ok, false);
+  assert.equal(gate({...first,rate:2}).need, 60);
+  assert.equal(gate({...first,rate:2,ready:[0,2]}).ok, false);
+  assert.equal(gate({...first,rate:2,ready:[0,1]}).ok, true);
+  for (const cost of [.8, Infinity, NaN, null, 0, -1]) assert.equal(gate({...first,cost}).need,180);
+  assert.equal(gate({...first, cost:.45, rate:2}).need,180);
+  assert.equal(gate({...first, t:590, ready:[19]}).ok,true);
+});

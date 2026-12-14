@@ -6,13 +6,14 @@ import test from 'node:test';
 import { eventually, launchVoiceOn, openPlayerMenu, checkSettingsAndToolbar, sampleWav, withExtensionDocument, withNativePopup } from './ui-browser.mjs';
 
 test('fresh Linux Chromium registers the documented keyboard shortcuts', {skip: process.platform !== 'linux'}, async t => {
-  const {context} = await launchVoiceOn(t);
-  const commands = await context.serviceWorkers()[0].evaluate(() => chrome.commands.getAll());
-  assert.deepEqual(Object.fromEntries(commands.map(c => [c.name, c.shortcut])), {
-    _execute_action: 'Alt+Shift+V',
-    toggle: 'Alt+Shift+L',
-    'read-selection': 'Alt+Shift+S',
-  });
+  const {workers} = await launchVoiceOn(t, {product: 'both'});
+  for (const [product, expected] of [
+    ['voiceon', {_execute_action: 'Alt+Shift+V'}],
+    ['page-reader', {_execute_action: 'Alt+Shift+U', toggle: 'Alt+Shift+L', 'read-selection': 'Alt+Shift+S'}],
+  ]) {
+    const commands = await workers[product].evaluate(() => chrome.commands.getAll());
+    assert.deepEqual(Object.fromEntries(commands.map(c => [c.name, c.shortcut])), expected);
+  }
 });
 
 test('a local model saved with Enter survives reopening the popup', async t => {
@@ -23,6 +24,38 @@ test('a local model saved with Enter survives reopening the popup', async t => {
   await eventually(() => api.translator.model === 'chosen-model', 'Enter did not save the model');
   await page.close();
   assert.equal(await (await videoSettings()).locator('#tr-model').inputValue(), 'chosen-model');
+});
+
+test('speech server status and YouTube-first translation are labelled separately in both languages', async t => {
+  const {api, videoSettings} = await launchVoiceOn(t);
+  const page = await videoSettings();
+  await page.locator('#tr-kind').waitFor();
+  const selected = page.locator('#tr-kind option:checked');
+  assert.equal(await page.locator('#server-label').textContent(), 'Speech server ready');
+  assert.equal(await selected.textContent(), 'Local model or API');
+  assert.match(await page.locator('#tr-hint').textContent(), /server separately on this computer/);
+  await page.locator('#ui-language').selectOption('ru');
+  await eventually(async () => await page.locator('#server-label').textContent() === 'Сервер озвучки готов',
+    'Speech status should follow the selected language');
+  assert.equal(await selected.textContent(), 'Локальная модель или API');
+  assert.match(await page.locator('#tr-hint').textContent(), /Запустите его отдельно/);
+  await page.locator('#tr-url').fill('https://example.invalid/v1');
+  assert.equal(await selected.textContent(), 'Локальная модель или API');
+  assert.deepEqual(api.writes, []);
+});
+
+test('old providers stay active until the user explicitly chooses a replacement', async t => {
+  const {api, videoSettings} = await launchVoiceOn(t);
+  for (const old of ['chrome', 'agent', 'groq']) {
+    api.translator.kind = old;
+    const page = await videoSettings();
+    assert.equal(await page.locator('#tr-kind').inputValue(), '');
+    assert.ok(await page.locator('#tr-current').isVisible());
+    assert.deepEqual(await page.locator('#tr-kind option:not(:disabled)').allTextContents(),
+      ['Local model or API', 'Claude Code', 'ChatGPT']);
+    assert.equal(api.writes.length, 0);
+    await page.close();
+  }
 });
 
 test('cloud selection discloses its recipient before saving, then confirms the choice', async t => {
@@ -51,14 +84,33 @@ test('settings become available after the offline server recovers in the same po
 test('Space activates the focused Save control and leaves playback alone', async t => {
   const {api, videoSettings} = await launchVoiceOn(t);
   const page = await videoSettings();
-  await page.evaluate(() => {
-    window.playClicks = 0;
-    document.querySelector('#play').addEventListener('click', () => window.playClicks++);
-  });
+  assert.equal(await page.locator('#play').count(), 0);
   await page.locator('#tr-model').fill('keyboard-model');
   await page.locator('#tr-save').press('Space');
-  assert.equal(await page.evaluate(() => window.playClicks), 0, 'Space started reading');
+  assert.equal(api.reads.length, 0, 'Space started reading');
   await eventually(() => api.translator.model === 'keyboard-model', 'Space did not save the focused form');
+});
+
+test('synthesis can be changed independently and rejects a failed save', async t => {
+  const {api, videoSettings} = await launchVoiceOn(t);
+  let page = await videoSettings();
+  assert.equal(await page.locator('#synthesis-mode').inputValue(), 'normal');
+  await page.locator('#synthesis-mode').selectOption('fast');
+  await eventually(() => api.fastDub === true, 'fast synthesis was not saved');
+  assert.deepEqual(api.writes.at(-1), { dub_steps: 16 });
+  await page.locator('#synthesis-mode').selectOption('trial');
+  await eventually(() => api.dubSteps === 8, 'eight steps were not saved');
+  await page.close();
+  page = await videoSettings();
+  const mode = page.locator('#synthesis-mode');
+  await eventually(async () => await mode.inputValue() === 'trial', 'mode was not restored');
+  api.rejectWrites = true;
+  await mode.selectOption('normal');
+  await eventually(async () => await mode.inputValue() === 'trial' &&
+    await page.locator('#synthesis-error').isVisible(), 'failed save should restore prior choice');
+  api.rejectWrites = false;
+  await mode.selectOption('normal');
+  await eventually(() => api.fastDub === false, 'standard synthesis was not restored');
 });
 
 test('an accepted cache limit is restored from the server', async t => {
@@ -85,7 +137,7 @@ test('a rejected cache limit restores the last saved value and displays an error
     'The rejected limit must be reverted and a visible save error shown');
 });
 
-test('player settings open on translator and cache; reopening the toolbar restores the reader', async t => {
+test('player settings open on translator and cache; reopening the toolbar restores the video launcher', async t => {
   const {api, context, base} = await launchVoiceOn(t);
   const tab = await openPlayerMenu(context);
   const tooltip = await tab.locator('.voiceon-btn').getAttribute('aria-label');
@@ -148,7 +200,7 @@ test('changing API origin clears a typed key and discloses where captions go', a
 test('a failed provider save keeps the draft for retry and clears the key after success', async t => {
   const {api, videoSettings} = await launchVoiceOn(t);
   const page = await videoSettings(), key = page.locator('#tr-key'), save = page.locator('#tr-save');
-  await page.locator('#tr-kind').selectOption('openai');
+  await page.locator('#tr-url').fill('https://example.invalid/v1');
   await key.fill('test-only');
   api.rejectWrites = true;
   await save.click();
@@ -176,7 +228,7 @@ test('a server restart reloads the active configuration in an already open popup
 });
 
 test('reading controls and per-language preferences have separate views with working back navigation', async t => {
-  const {context, popup} = await launchVoiceOn(t);
+  const {context, popup} = await launchVoiceOn(t, {product: 'page-reader'});
   const page = await popup();
   for (const selector of ['#play', '#read-selection', '#rate', '#volume', '#open-settings']) {
     assert.ok(await page.locator(selector).isVisible(), selector);
@@ -203,10 +255,7 @@ test('reading controls and per-language preferences have separate views with wor
     const {lang, rates, voices} = await worker.evaluate(() => chrome.storage.local.get(['lang', 'rates', 'voices']));
     return lang === 'en' && rates?.ru === ruRate && rates.en === enRate && voices?.ru === 'baya' && voices.en === 'en_1';
   }, 'The independent language choices did not reach storage');
-  await page.locator('#video-settings').click();
-  await page.locator('#tr-kind').waitFor();
-  assert.ok(await page.locator('#cache-gb').isVisible());
-  assert.equal(await page.locator('#voice-ru').isVisible(), false);
+  assert.equal(await page.locator('#video-settings, #tr-kind, #cache-gb').count(), 0);
   await page.locator('#back-to-reader').click();
   await page.locator('#play').waitFor();
   assert.equal(Number(await page.locator('#rate').inputValue()), enRate, 'The reader applies the selected English rate');
@@ -221,7 +270,7 @@ test('reading controls and per-language preferences have separate views with wor
 });
 
 test('offline and model-loading states never offer an unusable reading action', async t => {
-  const {api, popup} = await launchVoiceOn(t, { online: false });
+  const {api, popup} = await launchVoiceOn(t, {online: false, product: 'page-reader'});
   const page = await popup();
   const start = page.locator('#start');
   await start.waitFor();
@@ -243,7 +292,7 @@ test('offline and model-loading states never offer an unusable reading action', 
 });
 
 test('Read selection in the native toolbar reads only the selected article text', async t => {
-  const {api, context, base} = await launchVoiceOn(t);
+  const {api, context, base} = await launchVoiceOn(t, {product: 'page-reader'});
   const url = 'http://127.0.0.1:3610/selection-article';
   await context.route(url, route => route.fulfill({contentType:'text/html',
     body: '<html lang="en"><article><p id="sample">The selected sentence.</p><p>The rest of the page.</p></article></html>'}));
@@ -271,7 +320,7 @@ test('Read selection in the native toolbar reads only the selected article text'
 });
 
 test('loss of the server during playback keeps Pause usable without offering a new reading', async t => {
-  const {api, context, base} = await launchVoiceOn(t);
+  const {api, context, base} = await launchVoiceOn(t, {product: 'page-reader'});
   api.audio = sampleWav(12);
   const url = 'http://127.0.0.1:3610/reading-article';
   await context.route(url, route => route.fulfill({contentType:'text/html',
@@ -336,3 +385,45 @@ for (const outcome of ['partial', 'error', 'unavailable']) {
       'The player must return control over the original soundtrack');
   });
 }
+
+test('public translation form separates YouTube, local credentials and agent selection', async t => {
+  const {api,videoSettings} = await launchVoiceOn(t,{isPublic:true});
+  const page = await videoSettings();
+  const captions=page.locator('#yt-captions'), draft=page.locator('#yt-translate');
+  assert.ok(await captions.isChecked() && await draft.isChecked());
+  await captions.uncheck();
+  assert.ok(await draft.isDisabled() && await page.locator('#yt-whisper').isVisible());
+  await captions.check();
+  await draft.uncheck();
+  await page.locator('#tr-key').fill('local-test-key');
+  await page.locator('#tr-save').click();
+  await eventually(() => api.writes.length === 1, 'settings save');
+  const saved = api.writes[0];
+  assert.equal(saved.youtube_captions,true);
+  assert.equal(saved.youtube_translate,false);
+  assert.equal(saved.translator.kind,'local');
+  assert.equal(saved.translator.api_key,'local-test-key');
+  await page.locator('#tr-kind').selectOption('chatgpt');
+  assert.match(await page.locator('#tr-hint').innerText(), /OpenAI/);
+  assert.equal(await page.locator('#tr-fields').isVisible(),false);
+  await page.locator('#tr-kind').selectOption('claude');
+  assert.match(await page.locator('#tr-hint').innerText(), /Anthropic/);
+  assert.equal(await draft.isChecked(),false);
+  await page.close();
+  const reopened = await videoSettings();
+  await reopened.locator('#tr-kind').waitFor();
+  assert.equal(await reopened.locator('#yt-translate').isChecked(), false);
+  assert.equal(await reopened.locator('#yt-captions').isChecked(), true);
+});
+
+test('adaptive OmniVoice persists and can be switched back to standard', async t => {
+  const {api,videoSettings} = await launchVoiceOn(t, {isPublic:true});
+  const page = await videoSettings();
+  await page.selectOption('#synthesis-mode','auto');
+  await eventually(() => api.dubSteps === 'auto','adaptive mode not saved');
+  await page.close();
+  const reopened = await videoSettings();
+  assert.equal(await reopened.inputValue('#synthesis-mode'),'auto');
+  await reopened.selectOption('#synthesis-mode','normal');
+  await eventually(() => api.dubSteps === 32,'fixed mode not restored');
+});

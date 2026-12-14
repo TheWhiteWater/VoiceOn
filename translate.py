@@ -5,8 +5,9 @@ The translator is a setting (~/.config/voiceon/config.json, "translator"):
   openai  any OpenAI-compatible service with the user's own key (OpenAI, OpenRouter, DeepSeek, Gemini, Groq...)
   groq    Groq with the key from the Station vault (GROQ_API_KEY), the author's setup
   claude  Claude Code on this machine (`claude -p`), with the person's own sign-in, no key (0.22)
+  chrome  on-device Translator API in the extension (the browser supplies the translations)
   agent   an MCP client translates with its own model (handled by the server, not here)
-A dub's lines go to the translator in requests of up to 40 and come back as whole sentences, each with the lines it
+Each video translator receives one full transcript. The answer contains sentences and the caption lines each
 covers (0.22, `sentences`): caption lines are cut mid-sentence, and a line translated on its own is half a thought.
 An answer that keeps coming back wrong fails the dub (Untranslated): the original is never voiced in its place.
 """
@@ -14,7 +15,7 @@ import json, logging, os, pathlib, re, shutil, subprocess, tempfile, time, urlli
 
 from urllib.parse import urlsplit
 
-import configfile, layout, phrases
+import caption_language, configfile, layout, phrases
 
 MODEL = os.environ.get("VOICEON_TRANSLATE_MODEL", "openai/gpt-oss-120b")
 # Groq's free tier: 8000 tokens a minute per model. When MODEL is at its limit, a batch goes to the next one.
@@ -22,7 +23,7 @@ FALLBACK = os.environ.get("VOICEON_TRANSLATE_FALLBACK", "openai/gpt-oss-20b")
 BATCH = 25
 URL = "https://api.groq.com/openai/v1/chat/completions"
 VAULT = os.environ.get("VOICEON_VAULT", "http://127.0.0.1:3500/vault/GROQ_API_KEY")
-NAMES = {"ru": "Russian", "en": "English", "zh": "Chinese"}
+NAMES = {"ru": "Russian", "en": "English", "zh": "Chinese", "uk": "Ukrainian"}
 CONFIG = pathlib.Path(os.environ.get("VOICEON_CONFIG", pathlib.Path.home() / ".config" / "voiceon" / "config.json"))
 DEFAULTS = {
     "local": {"base_url": "http://127.0.0.1:3620/v1", "model": "gemma"},
@@ -30,7 +31,7 @@ DEFAULTS = {
     "groq": {"base_url": "https://api.groq.com/openai/v1", "model": MODEL},
     "claude": {"model": "haiku"},
 }
-KINDS = ("local", "openai", "groq", "agent", "claude")
+KINDS = ("local", "openai", "groq", "agent", "claude", "chrome")
 # Claude Code's command-line program; a server started outside a shell may not have ~/.local/bin on its PATH
 CLAUDE = os.environ.get("VOICEON_CLAUDE") or shutil.which("claude") or str(pathlib.Path.home() / ".local" / "bin" / "claude")
 _key = None
@@ -57,7 +58,10 @@ if "VOICEON_CONFIG" not in os.environ:
 
 def settings():
     """The translator setting, with defaults filled in: {"kind", "base_url", "model", "api_key"}."""
-    t = configfile.read(CONFIG).get("translator")
+    config = configfile.read(CONFIG)
+    if config.get("chatgpt_model"):
+        return {"kind":"chatgpt", "model":config["chatgpt_model"]}
+    t = config.get("translator")
     if not isinstance(t, dict) or t.get("kind") not in KINDS:
         return {"kind": "local", **DEFAULTS["local"]}
     return {**DEFAULTS.get(t["kind"], {}), **{k: v for k, v in t.items() if v not in (None, "")}}
@@ -97,6 +101,9 @@ def store_translator(cfg, values):
             if origin == old_origin:
                 key_value = old["api_key"]
         saved["api_key"] = key_value
+    if kind == "local" and values.get("managed") is True:
+        saved = dict(kind="local", managed=True, model="gemma-4-12b-it", base_url="", api_key="")
+    cfg.pop("chatgpt_model", None)
     cfg["translator"] = saved
 
 
@@ -161,8 +168,14 @@ def parse_reply(text, n=None):
 def chat(lines, target, budgets=None):
     """One batch through the configured translator."""
     st = settings()
+    if st["kind"] == "chatgpt":
+        raise RuntimeError("ChatGPT is restricted to the personal video player")
+    if st.get("managed") and st["kind"] == "local":
+        return parse_reply(complete(_line_prompt(lines, target, budgets), provider=st), len(lines))
     if st["kind"] == "groq":
         return groq_chat(lines, target, budgets)
+    if st["kind"] == "chrome":
+        raise RuntimeError("Chrome Translator requires the VoiceOn browser extension")
     if st["kind"] == "agent":
         raise RuntimeError("the agent translates over MCP, not here")
     if st["kind"] == "claude":
@@ -188,14 +201,14 @@ def _groq(call):
 
 
 def groq_chat(lines, target, budgets=None):
-    return _groq(lambda model: _ask(model, lines, target, budgets, api_key=key()))
+    return _ask(MODEL, lines, target, budgets, api_key=key())
 
 
-def claude_cli(prompt, model=None, timeout=120):
+def claude_cli(prompt, model=None, timeout=600):
     """One prompt through Claude Code on this machine, the answer as text (0.22). The captions are someone else's
     text, so the model gets no tools; no settings, hooks or MCP servers are loaded, nothing is kept of the session,
     and it runs outside the project (else the project's CLAUDE.md would be read). A failure is an error, never an
-    empty translation. A request of 40 lines takes 17-35 s; one that hangs is given up after `timeout`."""
+    empty translation. The timeout applies to the entire transcript."""
     argv = [CLAUDE, "-p", "--model", model or DEFAULTS["claude"]["model"], "--tools", "", "--strict-mcp-config",
             "--no-session-persistence", "--setting-sources", "",
             "--system-prompt", "You translate video captions for dubbing. Answer with JSON only."]
@@ -205,15 +218,25 @@ def claude_cli(prompt, model=None, timeout=120):
     return r.stdout
 
 
-def complete(prompt):
-    """A prompt through the configured translator, its answer as text."""
-    st = settings()
+def complete(prompt, *, provider=None):
+    """Use a consistent provider across a batch, even if preferences change mid-request."""
+    st = provider if provider is not None else settings()
+    if st["kind"] == "chatgpt":
+        from voiceon import chatgpt
+        if not st.get("_personal") or settings() != {"kind":"chatgpt","model":st["model"]}:
+            raise chatgpt.Failure("disconnected")
+        return chatgpt.complete(prompt, st["model"])
+    if st["kind"] == "chrome":
+        raise RuntimeError("Chrome Translator requires the VoiceOn browser extension")
     if st["kind"] == "agent":
         raise RuntimeError("the agent translates over MCP, not here")
     if st["kind"] == "claude":
         return claude_cli(prompt, st.get("model"))
     if st["kind"] == "groq":
-        return _groq(lambda model: _post(model, prompt, api_key=key()))
+        return _post(MODEL, prompt, api_key=key())
+    if st.get("managed") and st["kind"] == "local":
+        from voiceon import gemma
+        return gemma.complete(prompt)
     return _post(st["model"], prompt, url=st["base_url"].rstrip("/") + "/chat/completions",
                  api_key=st.get("api_key") or None, json_mode=st["kind"] != "local")
 
@@ -236,7 +259,7 @@ def _line_prompt(lines, target, budgets=None):
                  'and "max", the characters that can be spoken in that time. Make each translation take about as long '
                  'as the original when spoken: close to its "sec", never over its "max"; rephrase more concisely where '
                  "the literal translation would be longer." if budgets else "")
-              + "\n" + json.dumps(numbered, ensure_ascii=False))
+              + "\n" + json.dumps(numbered, ensure_ascii=False, separators=(",", ":")))
     return prompt
 
 
@@ -252,19 +275,19 @@ def _post(model, prompt, url=URL, api_key=None, json_mode=True):
     if model.startswith("openai/gpt-oss"):
         body["reasoning_effort"] = "low"
     headers = {"Content-Type": "application/json", "User-Agent": "VoiceOn"}
-    req = urllib.request.Request(url, json.dumps(body).encode(), headers)
+    req = urllib.request.Request(url, json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(), headers)
     if api_key:
         req.add_unredirected_header("Authorization", f"Bearer {api_key}")
-    r = json.load(urllib.request.urlopen(req, timeout=180))
+    r = json.load(urllib.request.urlopen(req, timeout=600))
     return r["choices"][0]["message"]["content"]
 
 
 # batches in flight: llama-server -np 2; Groq has a token limit; each Claude request is its own process
-PARALLEL = {"local": 2, "openai": 4, "groq": 1, "claude": 12}
+PARALLEL = {"chatgpt": 2, "local": 2, "openai": 4, "groq": 1, "claude": 12}
 
 
-PROBE = {"en": "Good morning, how are you today?", "zh": "早上好，你今天好吗？", "ru": "Доброе утро, как у вас дела?"}
-SCRIPT = {"ru": re.compile(r"[А-Яа-яЁё]"), "zh": re.compile(r"[\u4e00-\u9fff]"), "en": re.compile(r"[A-Za-z]")}
+PROBE = {"uk": "Доброго ранку, як справи?", "en": "Good morning, how are you today?", "zh": "早上好，你今天好吗？", "ru": "Доброе утро, как у вас дела?"}
+SCRIPT = {"uk": re.compile(r"[А-ЩЬЮЯа-щьюяЄєІіЇїҐґ]"), "ru": re.compile(r"[А-Яа-яЁё]"), "zh": re.compile(r"[\u4e00-\u9fff]"), "en": re.compile(r"[A-Za-z]")}
 
 
 def check(target, chat=chat, source="en"):
@@ -282,17 +305,6 @@ def check(target, chat=chat, source="en"):
     if text == probe.strip() or (target in SCRIPT and not SCRIPT[target].search(text)):
         return f"the translator did not translate into {target}: {text[:60]!r}"
     return None
-
-
-def language_of(texts, complete=None):
-    """0.27: which language a caption track is in, by the chosen translator: an ISO 639-1 code, or None if the answer
-    is not one. `texts` are the start of the track (dubroute.real_language)."""
-    sample = "\n".join(texts)[:2000]
-    prompt = ("Below is the start of a video's captions. Which language are they in? Answer with JSON only: "
-              '{"language": "<ISO 639-1 code>"}\n\n' + sample)
-    reply = (complete or globals()["complete"])(prompt)
-    m = re.search(r'"language"\s*:\s*"([A-Za-z]{2,3})(?:[-_][A-Za-z0-9]+)?"', reply or "")
-    return m.group(1).lower() if m else None
 
 
 class Untranslated(RuntimeError):
@@ -349,7 +361,7 @@ DRAFT = ('Some lines also have "y": YouTube\'s machine translation, made line by
          'none. Use it as a draft: keep what is right, fix what is wrong. The original "t" is the truth.\n')
 
 
-def sentence_prompt(part, target, gaps, drafts=None):
+def sentence_prompt(part, target, gaps, drafts=None, *, compact=False):
     """The request for lines `part`; gaps: per line, the silence before it (phrases.silences), 0 for none; drafts:
     per line, YouTube's translation that starts on it or "" (phrases.drafted, 0.24)."""
     drafts = drafts if drafts and any(drafts) else None
@@ -358,12 +370,19 @@ def sentence_prompt(part, target, gaps, drafts=None):
     for k, u in enumerate(part):
         on = part[k + 1]["start"] if k + 1 < len(part) and not gaps[k + 1] else u["end"]   # till the next line is said
         lines.append({"i": k + 1, "t": u["text"], "s": round(max(0.1, on - u["start"]), 1),
+                      **({"turn": 1} if u.get("turn") else {}),
                       **({"gap": gaps[k]} if gaps[k] else {}),
                       **({"y": drafts[k]} if drafts and drafts[k] else {})})
     return ("These are the caption lines of a video, numbered, in order: pieces of speech cut at arbitrary places, often "
             f"without punctuation. Make the dubbing script in natural spoken {NAMES.get(target, target)}: join the "
             "lines into whole sentences and translate each sentence as a whole. Translate everything that is said and "
             "add nothing; keep names, product names, code and numbers as they are.\n"
+            "Restore punctuation and keep distinct replies separate, including one-word interruptions. "
+            + ('A line with "turn":1 starts a new speaker turn. Never merge it with previous lines. '
+               'Never output speaker labels or >>. ' if any(u.get("turn") for u in part) else "")
+            + ('If a single caption contains several clear speakers, keep its single ID and use a JSON '
+               'array of translated replies instead of a string for t, e.g. [3,3,["Ready?","Yes."]]. '
+               'Do not guess names or invent replies. ' if compact else "")
             + (DRAFT if drafts else "") +
             "Rules:\n"
             '- An entry is one sentence: the lines "from".."to" and "t", their translation. Every line belongs to '
@@ -374,8 +393,11 @@ def sentence_prompt(part, target, gaps, drafts=None):
             "more concisely, keeping the meaning.\n"
             f"- An entry is at most {phrases.MAX_CHARS} characters and about {round(phrases.LONGEST_RUN)} seconds of "
             "lines: split a longer sentence at a clause boundary.\n"
-            'Answer with JSON only: {"sentences": [{"from": 1, "to": 2, "t": "..."}, ...]}\n'
-            + json.dumps(lines, ensure_ascii=False))
+            + ('Every line is separate. Return exactly one entry per line, with "from" equal to "to".\n'
+               if all(gaps[1:]) else "")
+            + ('Return JSON only. Each entry is [from,to,t]. Example: {"sentences":[[1,1,"..."]]}\n'
+               if compact else 'Answer with JSON only: {"sentences": [{"from": 1, "to": 1, "t": "..."}, ...]}\n')
+            + json.dumps(lines, ensure_ascii=False, separators=(",", ":")))
 
 
 def parse_sentences(text):
@@ -400,9 +422,26 @@ def parse_sentences(text):
                 data.append(obj); pos = end
             else:
                 pos += 1
+    if isinstance(data, list) and data and all(isinstance(x, list) and len(x) == 3 for x in data):
+        return [{"from": a, "to": b, "t": text} for a, b, text in data]
     if not isinstance(data, list) or not data or not all(isinstance(x, dict) for x in data):
         return None
     return data
+
+
+def unpack_replies(entries):
+    """Normalize the optional single-caption dialogue form before ordinary validation."""
+    for e in entries or []:
+        e.pop("_replies", None)
+        replies = e.get("t")
+        if not isinstance(replies, list):
+            continue
+        if (e.get("from") != e.get("to") or not 2 <= len(replies) <= 12
+                or not all(isinstance(x, str) and x.strip() for x in replies)):
+            return None
+        e["_replies"] = [x.strip() for x in replies]
+        e["t"] = " ".join(e["_replies"])
+    return entries
 
 
 def sentence_fault(entries, part, gaps, target):
@@ -418,6 +457,8 @@ def sentence_fault(entries, part, gaps, target):
             return f"the entry of lines {a}-{b} has no translation"
         if len(t.strip()) > phrases.MAX_CHARS:
             return f"the entry of lines {a}-{b} is {len(t.strip())} characters, over {phrases.MAX_CHARS}"
+        if ">>" in t or any(part[k].get("turn") for k in range(a, b)):
+            return f"the entry of lines {a}-{b} contains or crosses a speaker change"
         if any(gaps[k] for k in range(a, b)):          # lines a+1..b, 0-based a..b-1
             return f"the entry of lines {a}-{b} runs across a silence (a line with \"gap\")"
         nxt = b + 1
@@ -433,7 +474,8 @@ def sentence_fault(entries, part, gaps, target):
     return None
 
 
-def sentences(units, target, complete=None, size=BATCH_LINES, parallel=None, tries=3, drafts=None):
+def sentences(units, target, complete=None, size=BATCH_LINES, parallel=None, tries=3, drafts=None,
+              *, on_prefix=None, check_stop=None, compact=False):
     """Caption lines (phrases.units) -> whole translated sentences [{"a", "b", "text"}]: lines a..b (0-based,
     inclusive) of `units` say what `text` says in `target`. Every line is in exactly one sentence, in order. An
     answer that breaks a rule (sentence_fault) or a failing translator is asked again, `tries` times in all; then
@@ -448,44 +490,108 @@ def sentences(units, target, complete=None, size=BATCH_LINES, parallel=None, tri
     def one(rng):
         a, b = rng
         part, g = units[a:b], gaps[a:b]
-        prompt, why = sentence_prompt(part, target, g, drafts[a:b] if drafts else None), ""
-        for _ in range(tries):
+        why = ""
+        for attempt in range(tries):
+            prompt = sentence_prompt(part, target, g, drafts[a:b] if drafts else None,
+                                     compact=compact and attempt == 0)
+            if check_stop:
+                check_stop()
             try:
                 got = parse_sentences(complete(prompt if not why else
                                                f"Your previous answer was rejected: {why}. Follow the rules exactly.\n{prompt}"))
                 why = sentence_fault(got, part, g, target)
             except Exception as e:                        # noqa: BLE001 — a failing translator is tried again
+                from voiceon.chatgpt import Failure
+                if isinstance(e, Failure):
+                    raise Untranslated(str(e)) from e
                 why = f"{type(e).__name__}: {e}"[:200]
             if not why:
                 return [{"a": a + e["from"] - 1, "b": a + e["to"] - 1, "text": e["t"].strip()} for e in got]
             log.warning("lines %d-%d: %s", a + 1, b, why)
         raise Untranslated(f"lines {a + 1}-{b} not translated after {tries} tries: {why}")
 
-    ranges = sentence_batches(units, size)
-    if (parallel or 1) <= 1 or len(ranges) <= 1:
+    # Keep the usual batch size after a single short opening request. Avoid
+    # fragmenting short videos. A serial translator still runs one request at a time.
+    early = on_prefix and len(units) > size >= 15
+    if early:
+        end = max(range(10, 16), key=lambda k: (units[k]["start"] - units[k - 1]["end"], k))
+        ranges = [(0, end)] + [(a + end, b + end) for a, b in sentence_batches(units[end:], size)]
+    else:
+        ranges = sentence_batches(units, size)
+    if (not early and (parallel or 1) <= 1) or len(ranges) <= 1:
         return [x for r in ranges for x in one(r)]
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(parallel) as pool:
-        return [x for part in pool.map(one, ranges) for x in part]
+    with ThreadPoolExecutor(parallel or 1) as pool:
+        jobs = [pool.submit(one, r) for r in ranges]
+        try:
+            out = []
+            for i, job in enumerate(jobs):
+                out.extend(job.result())
+                # The renderer consumes only ordered, validated text. Coalesce
+                # already completed batches and keep the last one for final layout.
+                if early and i + 1 < len(jobs) and not jobs[i + 1].done():
+                    on_prefix(out)
+            return out
+        finally:
+            for job in jobs:
+                job.cancel()
 
 
-def sentences_cached(units, video, captions_lang, target, cache, complete=None, drafts=None):
+def sentences_cached(units, video, captions_lang, target, cache, complete=None, drafts=None, *, provider=None,
+                     check_stop=None):
     """`sentences` for a dub, kept in `cache`: another voice of the same video does not translate it again. Kept only
     when every line was translated, reused only for the same lines and translator. A correction of YouTube's
     translation (`drafts`) is kept in a file of its own, apart from the translation from scratch."""
-    st = settings() if complete is None else {"kind": "test", "model": ""}
+    st = (provider or settings()) if complete is None else {"kind": "test", "model": ""}
     who, source = f"{st['kind']}:{st.get('model', '')}", [u["text"] for u in units]
+    who += ":full-v1"
+    turns = [i for i, u in enumerate(units) if u.get("turn")]
+    timing = [[u["start"], u["end"]] for u in units]
     drafts = drafts if drafts and any(drafts) else None
     path = pathlib.Path(cache) / f"{video}.{captions_lang}.{target}{'.youtube' if drafts else ''}.sentences.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if data["source"] == source and data["by"] == who:
+        if (data["source"] == source and data["by"] == who and
+                data.get("turns", []) == turns and data.get("timing") == timing and data.get("drafts") == drafts and
+                not caption_language.mismatch([x["text"] for x in data["sentences"]], target)):
             return data["sentences"]
     except (OSError, ValueError, KeyError):
         pass
-    out = sentences(units, target, complete, drafts=drafts)
+    if not units:
+        return []
+    if complete is None:
+        from functools import partial
+        complete = partial(globals()["complete"], provider=st)
+    gaps = phrases.silences(units)
+    prompt = sentence_prompt(units, target, gaps, drafts, compact=True)
+    if check_stop:
+        check_stop()
+    started = time.monotonic()
+    log = logging.getLogger("translate")
+    log.info("%s full transcript: %d lines, %d prompt characters", st["kind"], len(units), len(prompt))
+    try:
+        answer = complete(prompt)
+    except Exception as exc:
+        from voiceon.chatgpt import Failure
+        reason = str(exc) if isinstance(exc, Failure) else type(exc).__name__
+        raise Untranslated(reason) from exc
+    if check_stop:
+        check_stop()
+    entries = parse_sentences(answer) if isinstance(answer, str) else None
+    entries = unpack_replies(entries)
+    fault = sentence_fault(entries, units, gaps, target)
+    if fault:
+        log.warning("%s full transcript rejected: %s", st["kind"], fault)
+        raise Untranslated("invalid_script")
+    out = [{"a": e["from"] - 1, "b": e["to"] - 1, "text": e["t"].strip(),
+            **({"replies": e["_replies"]} if "_replies" in e else {})} for e in entries]
+    if caption_language.mismatch([x["text"] for x in out], target):
+        raise Untranslated("wrong_language")
+    log.info("%s full transcript validated in %.2fs: %d sentences", st["kind"], time.monotonic()-started, len(out))
+    if check_stop:
+        check_stop()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"source": source, "by": who, "sentences": out}, ensure_ascii=False), encoding="utf-8")
+    path.write_text(json.dumps({"source": source, "by": who, "sentences": out, "turns": turns, "timing": timing, "drafts": drafts}, ensure_ascii=False), encoding="utf-8")
     return out
 
 

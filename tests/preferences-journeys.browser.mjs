@@ -12,32 +12,29 @@ async function tabTo(page, control, backwards = false) {
   assert.fail('Keyboard navigation did not reach ' + await control.innerText());
 }
 
-test('P01 a keyboard user opens both preferences sections and returns to the reader launcher', async t => {
-  const {popup} = await launchVoiceOn(t);
-  const page = await popup();
-  const settings = page.getByRole('link', {name: 'Settings', exact: true});
-  const reading = page.getByRole('link', {name: 'Reading', exact: true});
-  const video = page.getByRole('link', {name: 'Video', exact: true});
-  await tabTo(page, settings);
-  await page.keyboard.press('Enter');
-  await page.getByRole('combobox', {name: 'English voice'}).waitFor();
-  assert.ok(await reading.evaluate(el => el === document.activeElement));
-  assert.equal(await reading.getAttribute('aria-current'), 'page');
-  await tabTo(page, video);
-  await page.keyboard.press('Enter');
-  await page.getByRole('combobox', {name: 'Caption translator'}).waitFor();
-  assert.equal(await video.getAttribute('aria-current'), 'page');
-  await tabTo(page, page.getByRole('link', {name: 'Back to the reader'}), true);
-  await page.keyboard.press('Enter');
-  await page.getByRole('button', {name: 'Read page', exact: true}).waitFor();
-  assert.ok(await settings.evaluate(el => el === document.activeElement));
-});
+for (const [product, heading, setting, back] of [
+  ['page-reader', 'Reading', 'English voice', 'Back to the reader'],
+  ['voiceon', 'Video', 'Translation mode', 'Back to VoiceOn'],
+]) {
+  test('P01 keyboard navigation opens and leaves settings in ' + product, async t => {
+    const {popup} = await launchVoiceOn(t, {product});
+    const page = await popup();
+    const settings = page.getByRole('link', {name: 'Settings', exact: true});
+    await tabTo(page, settings);
+    await page.keyboard.press('Enter');
+    await page.getByRole('combobox', {name: setting, exact: true}).waitFor();
+    assert.ok(await page.getByRole('heading', {name: heading, exact: true}).evaluate(el => el === document.activeElement));
+    await tabTo(page, page.getByRole('link', {name: back}), true);
+    await page.keyboard.press('Enter');
+    await settings.waitFor();
+    assert.ok(await settings.evaluate(el => el === document.activeElement));
+  });
+}
 
 test('P02 closing an unsaved provider draft leaves the active service intact and discards the typed key', async t => {
   const {api, videoSettings} = await launchVoiceOn(t);
   const page = await videoSettings();
   const original = await page.locator('#tr-kind').inputValue();
-  await page.locator('#tr-kind').selectOption('openai');
   await page.locator('#tr-url').fill('https://example.invalid/v1');
   await page.locator('#tr-model').fill('draft-model');
   await page.locator('#tr-key').fill('fixture-only');
@@ -45,7 +42,6 @@ test('P02 closing an unsaved provider draft leaves the active service intact and
   const next = await videoSettings();
   assert.equal(await next.locator('#tr-kind').inputValue(), original);
   assert.equal(await next.locator('#tr-model').inputValue(), api.translator.model);
-  await next.locator('#tr-kind').selectOption('openai');
   assert.equal(await next.locator('#tr-key').inputValue(), '');
   assert.deepEqual(api.writes, []);
 });

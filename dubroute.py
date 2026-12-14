@@ -8,7 +8,7 @@ each step down adds our own mistakes and waiting:
 YouTube's translation that would not fit the time of the speech (falls_behind) also goes to our translator (0.22.1).
 One that fits is corrected by our translator against the original, by whole sentences (drafts, 0.24).
 """
-import layout, phrases, translate
+import caption_language, layout, phrases, translate
 
 COVERS = 0.8         # YouTube's translation must reach this share of the original's length, or it is not taken
 
@@ -22,6 +22,8 @@ def usable(draft, target, segments):
         return False
     script = translate.SCRIPT.get(target)
     if script and sum(bool(script.search(t)) for _, t in lines) < 0.8 * len(lines):
+        return False
+    if caption_language.mismatch([t for _, t in lines], target):
         return False
     said = {t for _, t in orig}
     if sum(t in said for _, t in lines) * 2 >= len(lines):
@@ -69,63 +71,3 @@ def choose(tb, target):
     items = phrases.group(tb["segments"])
     return {"route": "translator", "items": items, "texts": None, "originals": [p["text"] for p in items],
             "units": phrases.units(tb["segments"])}
-
-
-# 0.27 (spec «Язык субтитров проверяется по тексту»): YouTube's label of a caption track can be wrong (VoY1fI2IowY:
-# Chinese labelled "en"); with the label equal to the language to hear the original was voiced as the translation.
-SCRIPTS = {   # a script -> the language it stands for when the label's script is another
-    "han": "zh", "kana": "ja", "hangul": "ko", "cyrillic": "ru", "arabic": "ar", "hebrew": "he",
-    "devanagari": "hi", "thai": "th", "greek": "el", "latin": "und"}
-RANGES = [("kana", "぀-ヿ"), ("han", "㐀-鿿豈-﫿"), ("hangul", "가-힯ᄀ-ᇿ"),
-          ("cyrillic", "Ѐ-ӿ"), ("arabic", "؀-ۿݐ-ݿ"), ("hebrew", "֐-׿"),
-          ("devanagari", "ऀ-ॿ"), ("thai", "฀-๿"), ("greek", "Ͱ-Ͽ"),
-          ("latin", "A-Za-zÀ-ɏ")]
-LABELS = {"zh": {"han"}, "ja": {"kana", "han"}, "ko": {"hangul"}, "ar": {"arabic"}, "fa": {"arabic"},
-          "ur": {"arabic"}, "he": {"hebrew"}, "yi": {"hebrew"}, "hi": {"devanagari"}, "mr": {"devanagari"},
-          "ne": {"devanagari"}, "th": {"thai"}, "el": {"greek"},
-          **{c: {"cyrillic"} for c in ("ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "mn", "tg")},
-          **{c: {"latin"} for c in ("en", "es", "fr", "de", "it", "pt", "nl", "pl", "cs", "sk", "sl", "hr", "bs",
-                                    "ro", "hu", "fi", "sv", "no", "nb", "da", "is", "et", "lv", "lt", "tr", "az",
-                                    "uz", "id", "ms", "vi", "tl", "fil", "sw", "ca", "eu", "gl", "ga", "cy", "sq",
-                                    "af", "mt", "eo", "la", "und")}}
-SHARE = 0.6          # the script of a text is the one of at least this share of its letters
-SAMPLE = 1500        # how much of a track the translator is asked about
-
-
-def script(texts):
-    """The script most of the letters of `texts` are in (a key of SCRIPTS), or None if none has SHARE of them."""
-    import re
-    s = "".join(texts)
-    counts = {name: len(re.findall(f"[{chars}]", s)) for name, chars in RANGES}
-    if counts["kana"]:                       # Japanese writes with kana and han together
-        counts["kana"], counts["han"] = counts["kana"] + counts["han"], 0
-    total = sum(counts.values())
-    name = max(counts, key=counts.get) if total else None
-    return name if name and counts[name] >= SHARE * total else None
-
-
-def real_language(tb, target, ask=None):
-    """The language of a caption track -> (language, by): by None if YouTube's label stands, "script" if the text is
-    written in another script than its label's, "translator" if the chosen translator (`ask(texts)` -> a code or
-    None) says it is another language. The translator is asked only when the route depends on it: the language
-    (after the script) is the language to hear, or is unknown."""
-    label = tb["language"].split("-")[0]
-    texts = [s.get("text", "") for s in tb.get("segments") or []]
-    lang, by = label, None
-    found = script(texts) if label in LABELS else None
-    if found and found not in LABELS[label]:
-        lang, by = SCRIPTS[found], "script"
-    if ask and lang in (target, "und"):
-        sample, size = [], 0
-        for t in texts:
-            if size >= SAMPLE:
-                break
-            sample.append(t[:SAMPLE - size])
-            size += len(sample[-1])
-        try:
-            said = ask(sample)
-        except Exception:                    # noqa: BLE001 — no answer leaves the language as it is
-            said = None
-        if said and said != lang:
-            lang, by = said, "translator"
-    return lang, by

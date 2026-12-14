@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const extension = fileURLToPath(new URL('../extension/', import.meta.url));
+import { productDirectory } from './built-products.mjs';
 
 // A short local tone exercises the real media clock without a TTS model.
 export function sampleWav(seconds = 1) {
@@ -32,7 +32,9 @@ export async function eventually(read, reason) {
   throw new Error(reason);
 }
 
-export async function launchVoiceOn(t, { online = true, locale = 'en-US' } = {}) {
+export async function launchVoiceOn(t, { online = true, locale = 'en-US', product = 'voiceon', isPublic = false } = {}) {
+  const products = product === 'both' ? ['page-reader', 'voiceon'] : [product];
+  const extension = products.map(p => fileURLToPath(productDirectory(p, isPublic))).join(',');
   const api = { online, ready: true, rejectWrites: false, writes: [], configReads: 0, prepares: [], dubResults: [], reads: [], failAudioIds: new Set(), translator: {
     kind: 'local', model: 'test-model', base_url: 'http://127.0.0.1:3620/v1', has_key: false,
   }, cache: { limit_gb: 5, used_bytes: 0 } };
@@ -46,7 +48,7 @@ export async function launchVoiceOn(t, { online = true, locale = 'en-US' } = {})
     if (url.origin !== 'http://127.0.0.1:3610') return json(403, {});
     if (!api.online) return request.socket.destroy();
     if (url.pathname === '/health') return json(200, {
-      ready: api.ready, langs: ['ru', 'en'], voices: {ru: ['xenia', 'baya'], en: ['en_0', 'en_1']},
+      ready: api.ready, dub_voices: api.dubVoices, langs: ['ru', 'en'], voices: {ru: ['xenia', 'baya'], en: ['en_0', 'en_1']},
       default_voices: {ru: 'xenia', en: 'en_0'},
     });
     let body = {};
@@ -87,10 +89,19 @@ export async function launchVoiceOn(t, { online = true, locale = 'en-US' } = {})
       api.writes.push(body);
       if (api.rejectWrites) return json(503, { detail: 'Could not save settings' });
       if (body.translator) Object.assign(api.translator, body.translator);
+      for (const flag of ['youtube_captions','youtube_translate']) {
+        if (typeof body[flag] === 'boolean') api[flag] = body[flag];
+      }
+      if (body.dub_steps) {
+        api.dubSteps = body.dub_steps;
+        api.fastDub = body.dub_steps !== 32;
+      }
+      if (typeof body.fast_dub === 'boolean') api.fastDub = body.fast_dub;
       if (body.dub_cache_gb) api.cache.limit_gb = body.dub_cache_gb;
     }
     if (request.method === 'GET') api.configReads++;
-    json(200, { translator: api.translator, dub_cache: api.cache });
+    json(200, { youtube_captions:api.youtube_captions, youtube_translate:api.youtube_translate,
+      translator: api.translator, dub_cache: api.cache, fast_dub: api.fastDub ?? false, adaptive_supported: true, dub_steps: api.dubSteps ?? 32 });
   });
   proxy.on('connect', (_req, socket) => socket.destroy());
   proxy.listen(0, '127.0.0.1');
@@ -108,22 +119,29 @@ export async function launchVoiceOn(t, { online = true, locale = 'en-US' } = {})
     args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
   });
   context.setDefaultTimeout(5000);
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
-  const base = new URL('.', worker.url()).href;
-  async function popup() {
+  const workers = {};
+  await eventually(async () => {
+    for (const worker of context.serviceWorkers()) {
+      const name = await worker.evaluate(() => chrome.runtime.getManifest().name);
+      workers[name === 'Page Reader' ? 'page-reader' : 'voiceon'] = worker;
+    }
+    return products.every(p => workers[p]);
+  }, 'The installed extension did not start its worker');
+  const baseFor = p => new URL('.', workers[p].url()).href;
+  const base = baseFor(products[0]);
+  async function popup(p = products[0]) {
     const page = await context.newPage();
-    await page.goto(base + 'popup.html');
+    await page.goto(baseFor(p) + 'popup.html');
     await page.locator(api.online ? 'body[data-server="ok"] #open-settings' : '#notice').waitFor();
     return page;
   }
   async function videoSettings() {
     const page = await popup();
     await page.locator('#open-settings').click();
-    await page.locator('#video-settings').click();
     if (api.online) await page.locator('#tr-kind').waitFor();
     return page;
   }
-  return { api, context, base, popup, videoSettings };
+  return { api, context, base, baseFor, workers, popup, videoSettings };
 }
 
 // Only the player shell is synthetic. Its menu, messages and toolbar popup belong to VoiceOn.
@@ -177,7 +195,8 @@ export function withNativePopup(context, base, inspect) {
 }
 
 export async function withReaderPopup(context, base, inspect) {
-  await context.serviceWorkers()[0].evaluate(() => chrome.action.openPopup());
+  const worker = context.serviceWorkers().find(w => w.url().startsWith(base));
+  await worker.evaluate(() => chrome.action.openPopup());
   let targetId;
   try {
     return await withNativePopup(context, base, async (evaluate, target) => {

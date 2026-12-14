@@ -167,3 +167,11 @@ def test_a_sound_dub_is_not_broken_and_made_voice_skips_a_broken_one(tmp_path):
         t = d.stat().st_mtime - age
         os.utime(d, (t, t))
     assert dubcache.made_voice(tmp_path, "v", "ru") == "old voice"
+
+
+def test_mislabeled_german_voice_is_not_replayed_as_english():
+    m = {"lang":"en","captions":{"language":"en","route":"captions"},
+         "phrases":[{"start":0,"duration":4,"text":"Wir fahren heute mit dem Zug nach Berlin und kommen am Abend an."}]}
+    assert dubcache.broken(m) == "spoken text is de, expected en"
+    m["phrases"][0]["text"] = "We are taking the train to Berlin today and will arrive this evening."
+    assert dubcache.broken(m) is None

@@ -34,7 +34,7 @@ node --test tests/*.browser.mjs
 python tests/e2e_player.py
 ```
 
-The browser suites start the actual unpacked extension with a fresh profile and a loopback test API. They cover the article and selection controls, the offline start action, per-language preferences, explicit cloud selection and reopening settings from the player. The player menu tests also check keyboard navigation, copying captions and fitting the controls into a small video player.
+The browser suites build the two store packages and start the appropriate unpacked extension with a fresh profile and a loopback test API. They cover the article and selection controls, the offline start action, per-language preferences, explicit cloud selection and reopening settings from the player. The player menu tests also check keyboard navigation, copying captions and fitting the controls into a small video player.
 
 The player test generates local audio fragments with FFmpeg. It checks buffering before the full dub is available, seeks in both directions and actual playback in Chromium. To check a finished dub on your local server, pass a job ID and its piece count to the same script.
 
@@ -64,6 +64,8 @@ To check caption retrieval, synthesis and playback together, start the installed
 | First native-helper installation, browser profiles, extension IDs and failed writes | `tests/test_install_native.py` |
 | Dictionary warm-up and words that exercise the accent model | `tests/test_accent_compatibility.py` |
 | English reading with and without the English Silero voice | `tests/test_voice_availability.py` |
+
+The separate-products browser tests exercise both products installed together, independent Chrome storage, and a standalone reader with no YouTube integration.
 
 The regular RUAccent tests use a small stand-in for the library interface. To check an installed version with real, already downloaded weights, point to the RUAccent data directory (containing `dictionary/` and `nn/`) and run the additional offline test:
 

@@ -40,7 +40,7 @@ document.querySelector('#play-original').onclick = () => original.play();
 loadFilm();
 </script>`;
 
-export async function videoJourneys(t, {measureSound = false} = {}) {
+export async function videoJourneys(t, {measureSound = false, firstPiece = null} = {}) {
   const {api, context, base} = await launchVoiceOn(t);
   const clips = Object.fromEntries(Object.entries(durations).map(([id, seconds]) => [id, sampleWav(seconds)]));
   const status = Object.fromEntries(Object.entries(durations).map(([id, seconds]) => [id, ready(seconds)]));
@@ -82,6 +82,10 @@ export async function videoJourneys(t, {measureSound = false} = {}) {
       case '/dub/prepare':
       case '/dub/status':
         json(200, {job, ...status[film]}); break;
+      case '/dub/piece':
+        if (!firstPiece || url.searchParams.get('i') !== '0') { json(404, {}); break; }
+        response.writeHead(200, {'Content-Type': 'audio/mp4'});
+        response.end(firstPiece); break;
       case '/dub/track':
         trackReads.push(film);
         response.writeHead(200, {'Content-Type': 'audio/wav'});

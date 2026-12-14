@@ -1,40 +1,51 @@
-// Restore and save the existing storage format for the reader, the dub and user preferences.
+// Each installed product owns its own Chrome storage. Read older flat 0.31 sessions on upgrade.
 const workerSession = (() => {
-  const prefs = {
-    uiLanguage: 'en', lang: 'auto', lastLang: 'ru', rates: { ru: 1, en: 1 }, voices: {}, volume: 1,
-    dubLang: 'ru', dubVoices: {}, dubVolume: 1, duck: 0.2, dubSource: { video: '', source: '' }, subs: true,
-  };
+  const isReader = chrome.runtime.getManifest().name === 'Page Reader';
+  const defaults = isReader
+    ? { lang: 'auto', lastLang: 'en', rates: { ru: 1, en: 1 }, voices: {}, volume: 1 }
+    : { dubLang: VoiceOnMenu.defaultTarget, dubVoices: {}, dubVolume: 1, duck: 0.2, dubSource: { video: '', source: '' }, subs: true };
+  const prefs = { uiLanguage: 'en', ...defaults };
   const service = { server: 'unknown' };
   const serviceKeys = ['server', 'serverLangs', 'serverVoices', 'defaultVoices', 'starting'];
 
   async function restore() {
-    const { state, dub } = await chrome.storage.session.get(['state', 'dub']);
-    const saved = await chrome.storage.local.get(['uiLanguage', 'rate', 'rates', 'volume', 'lang', 'lastLang', 'voices', 'dubLang', 'duck', 'subs',
-      'dubVoices', 'dubVolume']);
-    // The stored reader and the popup use a flat object. Keep these public keys across upgrades.
-    const reading = { ...(state || {}) };
-    for (const key of Object.keys(reading)) {
-      if (Object.hasOwn(prefs, key)) prefs[key] = reading[key];
-      else if (serviceKeys.includes(key)) service[key] = reading[key];
-      else continue;
+    const { state = {}, dub } = await chrome.storage.session.get(['state', 'dub']);
+    const saved = await chrome.storage.local.get([...Object.keys(prefs), 'rate', 'volume', 'voices', 'lang']);
+    const reading = isReader ? { ...state } : {};
+    for (const key of serviceKeys) {
+      if (key in state) service[key] = state[key];
       delete reading[key];
     }
-    const oldRate = saved.rate ?? 1;  // 0.2.x stored one rate for both languages
-    const voices = saved.voices ?? {};
-    Object.assign(prefs, {
-      uiLanguage: VoiceOnUI.setLanguage(saved.uiLanguage),
-      rates: { ru: oldRate, en: oldRate, ...(saved.rates || {}) },
-      volume: saved.volume ?? 1, lang: saved.lang ?? 'auto', lastLang: saved.lastLang ?? 'ru', voices,
-      // Versions before 0.16 stored video voices with the page-reading voices.
-      dubVoices: saved.dubVoices ?? Object.fromEntries(Object.entries(voices).filter(([, v]) => String(v).startsWith('omnivoice:'))),
-      dubVolume: saved.dubVolume ?? saved.volume ?? 1, dubLang: saved.dubLang ?? (saved.lang === 'en' ? 'en' : 'ru'),
-      duck: saved.duck ?? 0.2, subs: saved.subs ?? true,
-    });
+    for (const key of Object.keys(prefs)) {
+      if (key in state) prefs[key] = state[key];
+      if (key in saved) prefs[key] = saved[key];
+      delete reading[key];
+    }
+    prefs.uiLanguage = VoiceOnUI.setLanguage(saved.uiLanguage);
+    if (isReader) {
+      const oldRate = saved.rate ?? 1;
+      prefs.rates = { ru: oldRate, en: oldRate, ...(saved.rates || state.rates || {}) };
+      // Ignore the old combined extension's video-only session fields.
+      for (const key of ['dubLang', 'dubVoices', 'dubSource', 'dubVolume', 'duck', 'subs']) delete reading[key];
+    } else {
+      prefs.dubVoices = saved.dubVoices ?? state.dubVoices ?? Object.fromEntries(
+        Object.entries(saved.voices || {}).filter(([, v]) => String(v).startsWith('omnivoice:')));
+      // Before 0.37 Ukrainian had no engine choice. Keep the timbre on upgrade.
+      const uk = prefs.dubVoices.uk;
+      if (VoiceOnMenu.PRESETS.includes(uk) && !(await chrome.storage.local.get('ukEngineChosen')).ukEngineChosen) {
+        prefs.dubVoices = { ...prefs.dubVoices, uk: uk.replace('omnivoice:', 'qwen-uk:') };
+        await chrome.storage.local.set({ dubVoices: prefs.dubVoices, ukEngineChosen: true });
+      }
+      prefs.dubVolume = saved.dubVolume ?? state.dubVolume ?? saved.volume ?? 1;
+      const target = saved.dubLang ?? state.dubLang ?? saved.lang;
+      prefs.dubLang = VoiceOnMenu.supportsTarget(target) ? target : VoiceOnMenu.defaultTarget;
+    }
     return { reading, dub };
   }
 
   function save(reading, dub) {
-    chrome.storage.session.set({ state: { ...reading, ...prefs, ...service }, dub });
+    const state = { ...reading, ...prefs, ...service };
+    chrome.storage.session.set(isReader ? { state } : { state, dub });
   }
   return { prefs, service, restore, save };
 })();

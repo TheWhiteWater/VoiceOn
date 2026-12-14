@@ -101,6 +101,17 @@ ON_TIME = 0.0       # 0.23: a recording is sped up as soon as it would run past 
                     # speeds (ITKn1lpFsUk, real clips: mean delay 1.64 s against 0.03 s, 13 against 16 phrases at the limit)
 
 
+def piece_speedups(items, lengths, a, b):
+    """Only the runs touching [a,b) can affect this piece. Include the
+    next start so the last run retains its actual time budget."""
+    left, right = a, b
+    while left and items[left]["start"] - items[left-1]["end"] < RUN_GAP:
+        left -= 1
+    while right < len(items) and items[right]["start"] - items[right-1]["end"] < RUN_GAP:
+        right += 1
+    return speedups(items[left:right+1], lengths[left:right+1])[a-left:b-left]
+
+
 def speedups(items, lengths, gap=0.1):
     """How many times faster each phrase's recording is played to keep time (0.23); 1.0: as the voice said it.
     lengths: seconds each phrase takes at the voice's own pace."""
@@ -138,8 +149,21 @@ def place(starts, durations, gap=0.0, after=None):
     return out
 
 
-def batches(lengths, size):
+def batches(lengths, size, *, split=False):
     """Indices grouped for batch voicing: a batch costs as much as its longest phrase, so phrases of similar length
     go together (docs/spec/video-dub.md, v3). The caller puts the results back in their places."""
     order = sorted(range(len(lengths)), key=lambda i: lengths[i])
-    return [order[a:a + size] for a in range(0, len(order), size)]
+    groups = []
+    for a in range(0, len(order), size):
+        group = order[a:a + size]
+        # One extra call only for very uneven batches. Keep at least three
+        # phrases on both sides and save at least a quarter of padded work.
+        if split and len(group) >= 6:
+            longest = lengths[group[-1]]
+            saving, cut = max((i * (longest - lengths[group[i - 1]]), i)
+                              for i in range(3, len(group) - 2))
+            if saving >= max(6.0, len(group) * longest * .25):
+                groups.append(group[:cut])
+                group = group[cut:]
+        groups.append(group)
+    return groups

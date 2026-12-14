@@ -19,10 +19,10 @@ mcp = MCPServer(
     instructions=(
         "Dub a YouTube video into the user's language with a local voice, translating it yourself.\n"
         "1. dub_prepare(video, lang) starts the job. If its state becomes awaiting_translation, you translate:\n"
-        "2. dub_lines(job, start, count) gives numbered caption lines with their time and 'max', the number of\n"
+        "2. dub_lines(job) gives all numbered caption lines with their time and 'max', the number of\n"
         "   characters that fit the line's time on screen. Translate each line on its own into natural spoken\n"
         "   language, keeping names, code and numbers; never merge or split lines; stay under 'max'.\n"
-        "3. dub_translate(job, lines=[{i, t}, ...]) sends a batch back; repeat until remaining is 0.\n"
+        "3. dub_translate(job, lines=[{i, t}, ...]) returns the entire translation in one call.\n"
         "4. dub_status(job) shows voicing progress. For ready or partial audio, open VoiceOn in the YouTube player.\n"
         "   A partial result reports the number of voiced phrases. Use dub_prepare with retry=True to repair it.\n"
         "dub_transcript(video) returns the original and the translation with times, to discuss the video later."),
@@ -57,11 +57,12 @@ def video_id(video):
 @mcp.tool()
 def dub_prepare(video: str, lang: str = "ru", voice: str = "", translate_myself: bool = True,
                 retry: bool = False) -> dict:
-    """Start dubbing a YouTube video (id or link) into `lang` (ru, en or zh).
+    """Start dubbing a YouTube video (id or link) into `lang` (ru, en, uk or zh).
 
     translate_myself=True: if the captions are in another language, the job waits for your translation
     (state awaiting_translation; continue with dub_lines and dub_translate). False: VoiceOn's own translator.
-    voice: an OmniVoice description such as "omnivoice:male, low pitch" (default: female, middle-aged).
+    voice: "omnivoice:male, low pitch" or "qwen-uk:female, middle-aged" (uk only).
+    Default for Ukrainian is Qwen3 Ukrainian when installed. Explicit OmniVoice is also supported.
     Set retry=True to regenerate missing audio in a partial dub."""
     body = {"video": video_id(video), "lang": lang, "translator": "agent" if translate_myself else "api"}
     if retry:
@@ -72,9 +73,9 @@ def dub_prepare(video: str, lang: str = "ru", voice: str = "", translate_myself:
 
 
 @mcp.tool()
-def dub_lines(job: str, start: int = 0, count: int = 40) -> dict:
+def dub_lines(job: str, start: int = 0, count: int = 0) -> dict:
     """Caption lines waiting for your translation: [{i, start (seconds in the video), text, max (characters)}]."""
-    return call("/dub/lines", query={"job": job, "start": start, "count": count})
+    return call("/dub/lines", query={"job": job, "start": start, "count": count or "all"})
 
 
 @mcp.tool()

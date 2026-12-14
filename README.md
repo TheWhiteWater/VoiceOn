@@ -1,25 +1,92 @@
-# VoiceOn
+# Page Reader and VoiceOn
 
-**Read web pages aloud and hear YouTube videos in your language.** VoiceOn takes a video's captions
-(or recognises the speech when there are none), translates them, synthesises a voice track locally and
-plays the voice over the video, in sync. It also reads web pages aloud.
+Two independent Chrome extensions use one local speech companion on Linux. Install either extension on its own or use both in the same browser.
 
-**VoiceOn is free for personal and other noncommercial use.** Commercial use, including use in a company's business operations, is prohibited. [VoiceOn licence](LICENSE)
+**ChatGPT (Linux).** Open Settings → Translation mode → ChatGPT → Set up ChatGPT. Sign in through OpenAI, pick an available model and try the fixed Ukrainian sample. Only the confirmation below the sample enables video translation. Disable YouTube auto-translation and use a new video with foreign captions to test it. Disconnect restores the previous translator if ChatGPT is active. No Codex installation or API key is needed for this option. Plan access and limits depend on the account.
 
-Speech synthesis runs on your computer. Translation starts with a local OpenAI-compatible endpoint that you supply.
-If you choose a cloud provider, it receives the captions or recognized speech used for translation.
-VoiceOn requires no account of its own. The interface opens in English. To use Russian, open **Settings → Interface language** and select **Русский**. This choice is independent of the reading voice and the YouTube dubbing language. [How VoiceOn uses and stores data](extension/PRIVACY.md)
+| Extension | What you hear | Hardware |
+| --- | --- | --- |
+| **Page Reader** | An English or Russian article, story or selected passage read aloud. The current paragraph is highlighted as you listen. | CPU |
+| **VoiceOn** | A YouTube video with a synchronized English or Ukrainian voice-over (also Russian in the personal build). You control the original audio and the translated voice separately. | Supported NVIDIA CUDA or AMD ROCm GPU |
 
-> Русская документация: [README.ru.md](README.ru.md)
->
-> [Reading and dubbing scenarios (in Russian)](docs/spec/user-behavior.ru.md)
+**Both are free for personal and other noncommercial use.** Their interfaces open in English. Public VoiceOn supports English and Ukrainian. Personal VoiceOn also supports Russian. [Licence](LICENSE) · [Page Reader privacy](products/page-reader/PRIVACY.md) · [VoiceOn privacy](extension/PRIVACY.md) · [Русская документация](README.ru.md)
 
-The YouTube player lets you choose Russian, English or Chinese for the voice track. For example, you can listen to a Chinese video in English or a Russian video in Chinese. The page reader supports Russian and English.
+## Chrome Web Store
+
+VoiceOn 0.45.0 needs a separate Linux companion, a supported CUDA or ROCm GPU, Python 3, FFmpeg, Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Allow disk space and time for the speech model download.
+
+1. After installing the Chrome extension, open VoiceOn and expand the installation instructions.
+2. Run `git clone https://github.com/TheWhiteWater/VoiceOn.git` and `cd VoiceOn` in a terminal. If you already have a clean checkout of the public master branch, update it with `git pull --ff-only` instead.
+3. Copy and run the command shown in the popup. It starts with `sh install.sh --product voiceon --extension-id` and includes your extension ID. Register it even if you previously used an unpacked build.
+4. Reopen Chrome, start the companion from VoiceOn and open a captioned YouTube video. Choose English or Ukrainian in the player. Try English captions with an English voice first. This needs no translation account.
+
+The store build requires captions. The unpacked version also supports local transcription. Review [data use](extension/PRIVACY.md) before selecting a translation provider.
+
+To reproduce the store ZIP, run `python3 scripts/package_extensions.py --store`. The file is under `build/extensions/store/public/`.
+
+## Install on Linux
+
+You need Git (or a source archive), Python 3, FFmpeg, Chrome or Chromium, and [uv](https://docs.astral.sh/uv/getting-started/installation/). Download the source archive for your release and open a terminal inside the extracted directory. To use the current source from GitHub, run:
+
+```sh
+git clone https://github.com/TheWhiteWater/VoiceOn.git
+cd VoiceOn
+```
+
+Choose one installation command.
+
+| To install | In the terminal | In Chrome, load this folder |
+| --- | --- | --- |
+| Page Reader | `sh install.sh --product page-reader` | `build/extensions/page-reader` |
+| VoiceOn | `sh install.sh --product voiceon` | `build/extensions/public/voiceon` |
+| Both | `sh install.sh --product both` | Load `build/extensions/page-reader` and `build/extensions/voiceon` |
+
+Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the folder in the last column. Click **Start server** in either toolbar popup, or run `.venv/bin/python server.py` in the same checkout. Once ready, the service listens on `127.0.0.1:3610`.
+
+If you install a store build or unpack a release ZIP in another directory, copy its 32-letter ID from `chrome://extensions`. For a first installation run `sh install.sh --product page-reader --extension-id ID` or `sh install.sh --product voiceon --extension-id ID`. With a companion already installed for that product, run `sh native/install.sh ID`. Registering the second extension preserves the first. To add GPU dubbing to an existing reader installation, run the VoiceOn install command in the same checkout.
+
+VoiceOn alone starts with OmniVoice (about 3.3 GB) plus the GPU and server libraries. Page Reader installs its own Silero voices and Russian stress dictionaries. Installing both keeps the personal VoiceOn build.
+
+**Settings → Models** shows sizes, download progress and retry controls. Selecting Ukrainian downloads Qwen3 Ukrainian (2.5 GB) unless you chose OmniVoice. If captions and a saved transcript are unavailable, VoiceOn downloads Whisper large-v3 (3.1 GB). The CPU fallback uses its own faster-whisper cache. For offline use, download the models in advance.
+
+To translate locally on Linux x86-64, choose **Use built-in Gemma 4 12B** and save. VoiceOn fetches the Q4 weights (7 GB) and a checked llama.cpp Vulkan runtime (37 MB). A matching local file at ~/Models/gemma-4-12b-it-qat-q4_0.gguf is reused. Uncheck the box to supply a running OpenAI-compatible server. A cloud API receives the captions or recognized speech.
+
+VoiceOn verifies downloads before activating them. Removing an optional model deletes its VoiceOn copy only. Shared files and the required OmniVoice installation are protected. Using a removed model will download it again.
+
+## Read a page
+
+Open an article and click **Page Reader → Read page**. To hear a single passage, select it and choose **Read selection**. If you already translated a page into English or Russian with Chrome, start reading after the translation appears. Try the same button on a bedtime story. The voice continues when you close the popup. Use **Pause**, **Previous paragraph** or **Next paragraph** to listen at your pace.
+
+On Linux, **Alt+Shift+U** opens Page Reader, **Alt+Shift+L** starts or pauses reading and **Alt+Shift+S** reads a selection. **Alt+Shift+V** opens VoiceOn. You can customize the keys at `chrome://extensions/shortcuts`.
+
+![Page Reader highlighting a translated library notice in Chrome](docs/voiceon-reading.png)
+
+## Dub a YouTube video
+
+On a YouTube watch page, open VoiceOn next to the captions button. Choose **Translate to**, pick the language and turn on **Voice-over**. The local service prepares the track. Pause, seek or change speed with the video controls. Lower **Original audio** to hear the translated voice more clearly.
+
+**Speech server ready** reports the state of the VoiceOn speech service. **Use YouTube captions** and **Use YouTube auto-translation** start enabled. Turn off auto-translation to use original captions with your translator. Turn off captions to transcribe the audio with Whisper. Save the choices before starting the next voice-over. If you use an external model server, start it separately. Check **Voice-over text** in the player for the actual source of the current track. Changing settings does not change an existing recording.
+
+Ukrainian speech uses Qwen3 Ukrainian by default, with OmniVoice available in Settings.
+
+Loading the unpacked source directory `extension/` previews the public UI. Selecting English or Ukrainian in the player also sets the interface language. **Local model or API** accepts an OpenAI-compatible address, model name and optional key. Claude Code runs the signed-in CLI. **ChatGPT** uses the linked account. YouTube captions and auto-translation are independent preferences. A previously configured private provider stays active until you save a replacement.
+
+Build the public extension with `python3 scripts/package_extensions.py --product voiceon --public`. Its unpacked directory and ZIP are in `build/extensions/public/`. The personal build omits the flag and stays in `build/extensions/`. In the personal build, interface and voice-over choices are independent. Both builds accept other source caption languages. The companion server is shared.
+
+Ukrainian video dubbing defaults to [Qwen3 Ukrainian by aloudreader](https://huggingface.co/aloudreader/qwen3-tts-0.6b-uk-styles). Choose **Voice** in the YouTube player to select an OmniVoice alternative or a different preset. Qwen uses local OmniVoice reference recordings and runs in a separate process that exits after five idle minutes. If the Ukrainian weights are absent, VoiceOn selects OmniVoice. Switching engines keeps separate audio tracks. English and Russian use OmniVoice.
+
+Under **OmniVoice**, **Auto** estimates each English or Russian phrase with a bundled duration model trained using CatBoost. It uses 8 steps for simpler lines, 16 for short or harder lines and 32 for dense numbers and retries. It requires no additional downloads. Short lines get extra room. Review pronunciation before relying on a fast mode.
+
+Choose **Fast** to generate English and Russian dubs in 16 steps. **Trial** (8 steps) is faster but can skip or mispronounce words. **Standard** (32 steps) is the default. OmniVoice uses 32 steps for Ukrainian and for retries. These step settings do not apply to Qwen. The setting applies to the next dub and each mode has a separate audio cache. The voice and playback speed stay the same.
+
+![VoiceOn controls in the live YouTube player](docs/voiceon-youtube.png)
+
+Film frame from *Spring*, directed by Andy Goralczyk. © Blender Foundation | cloud.blender.org/spring. Shown with the VoiceOn controls. [Blender Studio](https://studio.blender.org/projects/spring/pages/about/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 ## How it works
 
 1. **Captions.** The extension first reads captions from the YouTube player. If the player supplies none, the server can fetch them through TubeBridge, our free tool for working with YouTube transcripts. When captions are unavailable, Whisper large-v3 recognises the speech. On our test machine it transcribed a 13-minute video in about 1.5 minutes on GPU. It can also run on CPU. [TubeBridge on GitHub](https://github.com/TheWhiteWater/tube-bridge)
-2. **Translation** keeps each line short enough to be spoken in its time on screen.
+2. **Translation.** VoiceOn checks the caption language locally with py3langid before selecting the route. It also checks translated scripts and cached tracks. Matching captions go straight to speech. When translation is needed, VoiceOn sends the full timed transcript to the selected translator in one request. It checks the entire script before generating audio in pieces. If the model cannot handle the length or leaves out a line, translation stops without an automatic retry.
 3. **Voice.** OmniVoice speaks each phrase at its own pace. VoiceOn can speed up a recording to help it fit its caption window. [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice)
 4. **One track** as long as the video, played in sync with it (pause, seek and speed follow the video); the original
    sound is lowered (20% by default), translated subtitles appear over the player.
@@ -27,29 +94,6 @@ The YouTube player lets you choose Russian, English or Chinese for the voice tra
 Playback can start once enough audio is available ahead of the viewer. If a voice fails partway, the player shows how many phrases were voiced and offers a retry. On our test machine (Radeon RX 7900 XTX, local
 Gemma translator) a 13.5-minute Chinese video without captions is recognised, translated into English and voiced in
 under 3 minutes; an 18-minute video with captions in your language is voiced in under 1.5 minutes. The finished dub is cached.
-
-## Install (Linux)
-
-On Linux, install Git, Python 3, FFmpeg, Chrome or Chromium, and [uv](https://docs.astral.sh/uv/getting-started/installation/). In a terminal, run:
-
-```sh
-git clone https://github.com/TheWhiteWater/VoiceOn.git
-cd VoiceOn
-sh install.sh
-```
-
-The installer prepares a CPU environment, the Russian and English Silero voices, and RUAccent dictionaries and models. Page reading works offline after setup. On a supported NVIDIA (CUDA) or AMD (ROCm) machine, the installer also prepares a GPU environment and downloads OmniVoice (about 3.3 GB) and Whisper large-v3 (about 3.1 GB), on top of the libraries. For page reading alone, run `sh install.sh --cpu`. A machine without a supported GPU gets the page reader. Creating a new video dub with the extension requires the GPU voice.
-
-Allow space for the libraries as well as the models. On our ROCm 7.2 system, the Python environments and speech data take about 25 GB. An additional copy of the packages in a separate `uv` cache takes about 18 GB.
-
-1. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the checkout's `extension` folder.
-2. Click **Start server** in the VoiceOn popup or run `.venv/bin/python server.py` from the checkout. The server listens at `http://127.0.0.1:3610/`.
-3. On an article, choose **Read page** to read the page or **Read selection** to read your selection. Open **Settings → Reading** to set your preferred voice and speed for each language.
-4. On YouTube, open VoiceOn next to the player’s captions button. Choose the dubbing language and voice there. For videos that need translation, open **Translator and storage**, then enter the URL and model name of your running local translator or configure your chosen cloud provider. The installer supplies the speech models. You supply the translator.
-
-![VoiceOn reading an article in Chromium with the current paragraph highlighted and the playback controls open](docs/voiceon-reading.png)
-
-The installer registers a native helper for Chrome and Chromium, including before the first launch of either browser. If you load the release ZIP from another folder or install a store build, copy its 32-letter ID from `chrome://extensions`. Run `sh native/install.sh ID` in the VoiceOn checkout and reload the extension. For an initial installation with that ID, run `sh install.sh --extension-id ID`. To register the helper again after moving the checkout, run `sh native/install.sh` (or `sh native/install.sh ID` for a store installation) and reload the extension.
 
 ## Watch together with your agent (MCP)
 
@@ -78,6 +122,8 @@ Measured by us, not quoted from model cards (`engines/catalog.json`, `bench/voic
 \* generation time per second of speech on a Radeon RX 7900 XTX; lower is faster.
 
 ## Tests
+
+To compare 32, 16 and 8 synthesis steps on the same voices, run `.venv-tts/bin/python bench/omni_steps.py logs/omni-trial --asr` on a GPU installation. Use a new output directory each time. The benchmark writes WAVs, timings and local Whisper transcripts. Speech recognition checks the words only. Listen to the examples to compare delivery.
 
 [Run the server, extension and Chromium regression tests](tests/README.md).
 

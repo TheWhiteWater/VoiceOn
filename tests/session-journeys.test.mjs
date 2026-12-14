@@ -5,10 +5,11 @@ import test from 'node:test';
 import { Bench, FakeServer } from './harness.mjs';
 
 const articleTab = 11, videoTab = 7;
+const readerBench = server => new Bench(server, {product: 'page-reader'});
 const readState = bench => bench.fromPopup({ type: 'get-state' });
 
 test('an old video-mode session keeps its preferences and opens a fresh reader', async () => {
-  const bench = new Bench();
+  const bench = readerBench();
   await readState(bench);
   const voice = 'omnivoice:female, middle-aged';
   Object.assign(bench.local, { rate: 1.4, volume: 0.6, lang: 'en', voices: { en: voice, ru: 'xenia' } });
@@ -20,7 +21,12 @@ test('an old video-mode session keeps its preferences and opens a fresh reader',
   assert.equal(reader.status, 'idle');
   assert.equal(reader.count, 0);
   assert.equal(reader.rate, 1.4);
-  const panel = await bench.state();
+  const video = new Bench(bench.server);
+  await readState(video);
+  Object.assign(video.local, bench.local);
+  video.session.state = { dubSource: { video: bench.videoId, source: 'whisper' } };
+  video.boot();
+  const panel = await video.state();
   assert.equal(panel.dubLang, 'en');
   assert.equal(panel.volume, 0.6);
   assert.equal(panel.voices.en, voice);
@@ -29,7 +35,7 @@ test('an old video-mode session keeps its preferences and opens a fresh reader',
 });
 
 test('a flat paused session survives a preference change and another worker wake', async () => {
-  const bench = new Bench();
+  const bench = readerBench();
   await readState(bench);
   bench.session.state = { status: 'paused', mode: 'selection', tabId: articleTab, title: 'Saved article',
     ids: ['a', 'b'], paragraphs: ['Один.', 'Два.'], langs: ['ru', 'ru'], index: 1, offset: 3,
@@ -39,14 +45,14 @@ test('a flat paused session survives a preference change and another worker wake
   assert.equal(first.current, 'Два.');
   await bench.fromPopup({ type: 'set-rate', lang: 'ru', rate: 1.3 });
   assert.equal(bench.session.state.rates.ru, 1.3);
-  assert.equal(bench.session.state.dubSource.video, bench.videoId);
+  assert.equal(bench.session.state.dubSource, undefined);
   assert.equal(bench.session.state.paragraphs[1], 'Два.');
   bench.boot();
   const restored = await readState(bench);
   assert.equal(restored.status, 'paused');
   assert.equal(restored.offset, 3);
   assert.equal(restored.rate, 1.3);
-  assert.equal((await bench.state()).dubSource.source, 'en');
+  assert.equal(restored.dubSource, undefined);
   assert.equal(bench.player.some(m => m.type === 'play'), false);
 });
 
@@ -63,16 +69,18 @@ async function listenToSelection(bench, text) {
   return readState(bench);
 }
 
-async function listenToBoth(bench) {
-  bench.addTab(articleTab);
-  const reading = await listenToSelection(bench, 'Выбранный отрывок из статьи.');
-  await bench.fromPage({ type: 'dub-switch' }, videoTab);
-  await bench.until(async () => (await bench.state(videoTab)).status === 'playing', 'Dub did not start');
-  return reading;
+async function listenToBoth() {
+  const server = new FakeServer({ ready: true });
+  const reader = readerBench(server), video = new Bench(server);
+  reader.addTab(articleTab); video.addTab(articleTab);
+  const reading = await listenToSelection(reader, 'Выбранный отрывок из статьи.');
+  await video.fromPage({ type: 'dub-switch' }, videoTab);
+  await video.until(async () => (await video.state(videoTab)).status === 'playing', 'Dub did not start');
+  return { reader, video, reading };
 }
 
 test('K01 the reading shortcut in another tab pauses and resumes the original selection', async () => {
-  const bench = new Bench();
+  const bench = readerBench();
   bench.addTab(articleTab);
   const first = await listenToSelection(bench, 'Первый абзац.\nВторой абзац.');
   assert.equal(first.count, 2);
@@ -87,7 +95,7 @@ test('K01 the reading shortcut in another tab pauses and resumes the original se
 });
 
 test('K02 the context menu reads Chrome’s fallback selection if the frame cannot be inspected', async () => {
-  const bench = new Bench();
+  const bench = readerBench();
   bench.addTab(articleTab);
   const page = bench.tabs.get(articleTab);
   page.getSelection = () => { throw new Error('Frame no longer accessible'); };
@@ -102,44 +110,26 @@ test('K02 the context menu reads Chrome’s fallback selection if the frame cann
   assert.ok(bench.player.some(m => m.type === 'play' && m.playId === second.playId));
 });
 
-test('K03 closing the article stops reading and leaves the active video dub playing', async () => {
-  const bench = new Bench(new FakeServer({ ready: true }));
-  await listenToBoth(bench);
-  const before = bench.player.length;
-  await bench.fire('tabRemoved', articleTab);
-  assert.equal((await readState(bench)).status, 'idle');
-  assert.equal((await bench.state(videoTab)).status, 'playing');
-  assert.ok(bench.player.slice(before).some(m => m.type === 'stop'));
-  assert.ok(!bench.player.slice(before).some(m => m.type === 'track-stop'));
-});
-
-test('K04 closing the dubbed video stops its track and preserves reading in another tab', async () => {
-  const bench = new Bench(new FakeServer({ ready: true }));
-  const first = await listenToBoth(bench);
-  const before = bench.player.length;
-  await bench.fire('tabRemoved', videoTab);
-  await bench.until(() => bench.player.slice(before).some(m => m.type === 'track-stop'), 'Dub did not stop');
-  const state = await readState(bench);
-  assert.equal(state.status, 'playing');
-  assert.equal(state.playId, first.playId);
-  assert.equal((await bench.state(videoTab)).on, false);
-  assert.ok(!bench.player.slice(before).some(m => m.type === 'stop'));
-});
-
-test('K05 closing an unrelated tab preserves both independent audio sessions', async () => {
-  const bench = new Bench(new FakeServer({ ready: true }));
-  const reading = await listenToBoth(bench);
-  bench.addTab(19);
-  const before = bench.player.length;
-  await bench.fire('tabRemoved', 19);
-  assert.equal((await readState(bench)).playId, reading.playId);
-  assert.equal((await readState(bench)).status, 'playing');
-  assert.equal((await bench.state(videoTab)).status, 'playing');
-  assert.ok(!bench.player.slice(before).some(m => ['stop', 'track-stop'].includes(m.type)));
-});
+for (const [scenario, closed] of [['K03', articleTab], ['K04', videoTab], ['K05', 19]]) {
+  test(scenario + ' closing tab ' + closed + ' only releases audio owned by that tab', async () => {
+    const {reader, video, reading} = await listenToBoth();
+    reader.addTab(19); video.addTab(19);
+    const readerBefore = reader.player.length, videoBefore = video.player.length;
+    await Promise.all([reader.fire('tabRemoved', closed), video.fire('tabRemoved', closed)]);
+    if (closed === videoTab)
+      await video.until(() => video.player.slice(videoBefore).some(m => m.type === 'track-stop'), 'Dub did not stop');
+    const article = await readState(reader), film = await video.state(videoTab);
+    assert.equal(article.status, closed === articleTab ? 'idle' : 'playing');
+    if (closed !== articleTab) assert.equal(article.playId, reading.playId);
+    assert.equal(film.on, closed !== videoTab);
+    if (closed !== videoTab) assert.equal(film.status, 'playing');
+    assert.equal(reader.player.slice(readerBefore).some(m => m.type === 'stop'), closed === articleTab);
+    assert.equal(video.player.slice(videoBefore).some(m => m.type === 'track-stop'), closed === videoTab);
+  });
+}
 
 test('K06 a worker waking after a pause resumes the same paragraph without preparing it again', async () => {
-  const bench = new Bench();
+  const bench = readerBench();
   bench.addTab(articleTab);
   await listenToSelection(bench, 'Один.\nДва.');
   const second = await bench.fromPopup({ type: 'next' });
@@ -157,7 +147,7 @@ test('K06 a worker waking after a pause resumes the same paragraph without prepa
 });
 
 test('K07 a pending selection cannot start speaking after its source tab has closed', async () => {
-  const bench = new Bench();
+  const bench = readerBench();
   bench.addTab(articleTab);
   let release;
   bench.server.prefetchGate = new Promise(resolve => { release = resolve; });
@@ -176,7 +166,7 @@ test('K07 a pending selection cannot start speaking after its source tab has clo
 
 
 test('upgrading and switching the interface preserves the article and speech preferences', async () => {
-  const bench = new Bench();
+  const bench = readerBench();
   await readState(bench);
   bench.local.uiLanguage = 'invalid';
   bench.local.lang = 'en';
@@ -193,14 +183,14 @@ test('upgrading and switching the interface preserves the article and speech pre
   const ru = await bench.fromPopup({ type: 'set-ui-language', language: 'ru' });
   assert.equal(ru.result, 'Чтение завершено. Пропущено из-за ошибки: 1 из 2.');
   assert.equal(ru.lang, 'en');
-  assert.equal(ru.dubLang, 'zh');
+  assert.equal(ru.dubLang, undefined);
   assert.equal(bench.menus['read-selection'], 'Озвучить выделенное');
-  assert.match(bench.actionTitle, /прочитать/);
+  assert.match(bench.actionTitle, /читать вслух/);
   const invalid = await bench.fromPopup({ type: 'set-ui-language', language: 'fr' });
   assert.equal(invalid.uiLanguage, 'ru');
   bench.actionTitle = '';
   bench.boot();
   await bench.fire('startup');
-  assert.equal(bench.actionTitle, 'VoiceOn: прочитать страницу');
+  assert.equal(bench.actionTitle, 'Page Reader: читать вслух');
   assert.equal((await readState(bench)).uiLanguage, 'ru');
 });

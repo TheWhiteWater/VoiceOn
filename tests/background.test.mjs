@@ -276,6 +276,21 @@ test('settings: our subtitles can be switched off and stay off', async () => {
 });
 
 // ---- failures: nothing but the switch turns the dub off ---------------------------------------------------------
+for (const [reason, expected] of [['limit', /usage limit/], ['incomplete', /incomplete translation/],
+    ['length', /model limit/], ['invalid_script', /validation/], ['', /Full translation failed/]]) {
+  test('translation stops without resubmission: ' + (reason || 'local'), async () => {
+    const s = new FakeServer({steps:['queued','translating','ready']});
+    s.failWith = 'Untranslated';
+    const status = s.status.bind(s);
+    s.status = (...args) => ({...status(...args), edges:[], translation_error:true, chatgpt_error:!!reason, chatgpt_reason:reason});
+    const b = new Bench(s);
+    await on(b);
+    await b.until(() => expected.test(b.note()), 'translation failure reason');
+    assert.equal(s.prepares.length, 1);
+    assert.equal(opened(b), false);
+  });
+}
+
 test('failures: a failed job keeps the dub on, says so, and is made again', async () => {
   const s = new FakeServer(); s.failWith = 'RuntimeError: CUDA out of memory';
   const b = new Bench(s);
@@ -565,7 +580,7 @@ test('tabs: a reloaded extension puts its page scripts into the YouTube pages al
 
 // ---- two tools: reading pages and dubbing videos never touch each other ----------------------------------------
 test('the popup reads the current selection and an empty selection preserves playback', async () => {
-  const b = new Bench();
+  const b = new Bench(undefined, {product: 'page-reader'});
   const page = b.tabs.get(7);
   let selected = 'Выбранный абзац.';
   page.getSelection = () => selected;
@@ -586,7 +601,7 @@ test('the popup reads the current selection and an empty selection preserves pla
 });
 
 test('per-language speed persists while only the current language changes playback', async () => {
-  const b = new Bench();
+  const b = new Bench(undefined, {product: 'page-reader'});
   await b.fire('menu', {menuItemId: 'read-selection', selectionText: 'Привет.'}, {id: 7});
   const before = b.player.length;
   let state = await b.fromPopup({type: 'set-rate', lang: 'en', rate: 1.6});
@@ -603,7 +618,7 @@ test('per-language speed persists while only the current language changes playba
 });
 
 test('reading a selection plays its first paragraph after prefetch succeeds', async () => {
-  const b = new Bench();
+  const b = new Bench(undefined, {product: 'page-reader'});
   await b.fire('menu', { menuItemId: 'read-selection', selectionText: 'Привет, мир.' }, { id: 7 });
   const plays = b.player.filter(m => m.type === 'play');
   assert.equal(plays.length, 1);
@@ -612,7 +627,7 @@ test('reading a selection plays its first paragraph after prefetch succeeds', as
 });
 
 test('reading paused during prefetch stays paused until the person resumes', async () => {
-  const b = new Bench();
+  const b = new Bench(undefined, {product: 'page-reader'});
   let release;
   b.server.prefetchGate = new Promise(resolve => { release = resolve; });
   const started = b.fire('menu', { menuItemId: 'read-selection', selectionText: 'Привет, мир.' }, { id: 7 });
@@ -630,7 +645,7 @@ test('reading paused during prefetch stays paused until the person resumes', asy
 });
 
 test('a missing reading voice explains the remedy and keeps response text out of the error log', async () => {
-  const b = new Bench();
+  const b = new Bench(undefined, {product: 'page-reader'});
   const original = b.server.fetch.bind(b.server);
   const detail = 'Нет английского голоса. Запустите sh install.sh --cpu. private-test-marker';
   b.server.fetch = (url, options) => new URL(url).pathname === '/prefetch'
@@ -646,7 +661,7 @@ test('a missing reading voice explains the remedy and keeps response text out of
 
 for (const stale of ['success', 'error']) {
   test(`a late prefetch ${stale} cannot replace a newer reading`, async () => {
-    const b = new Bench();
+    const b = new Bench(undefined, {product: 'page-reader'});
     let resolveOld, rejectOld;
     b.server.prefetchGate = new Promise((resolve, reject) => { resolveOld = resolve; rejectOld = reject; });
     const read = text => b.fire('menu', { menuItemId: 'read-selection', selectionText: text }, { id: 7 });
@@ -664,7 +679,7 @@ for (const stale of ['success', 'error']) {
 }
 
 test('player events from the previous reading cannot finish or stop the new one', async () => {
-  const b = new Bench();
+  const b = new Bench(undefined, {product: 'page-reader'});
   const read = text => b.fire('menu', { menuItemId: 'read-selection', selectionText: text }, { id: 7 });
   await read('Начало.');
   const first = b.player.find(m => m.type === 'play').playId;
@@ -714,7 +729,7 @@ for (const outcome of ['partial', 'error']) {
   });
 }
 
-test('interface: reading the page from a YouTube video page does nothing', async () => {
+test('VoiceOn ignores reading commands and does not claim the reader keyboard shortcut', async () => {
   const s = new FakeServer({ ready: true });
   const b = new Bench(s);
   await b.fire('command', 'toggle', { id: 7 });
@@ -729,13 +744,14 @@ test('interface: reading the page from a YouTube video page does nothing', async
 test('interface: reading a selection while the dub plays leaves the dub on', async () => {
   const s = new FakeServer({ ready: true });
   const b = new Bench(s);
+  const reader = new Bench(s, {product: 'page-reader'});
   await on(b);
   await b.until(async () => (await status(b)) === 'playing', 'playing');
-  await b.fire('menu', { menuItemId: 'read-selection', selectionText: 'Привет, мир' }, { id: 7 });
-  await b.until(() => b.player.some((m) => m.type === 'play'), 'reading');
+  await reader.fire('menu', { menuItemId: 'read-selection', selectionText: 'Привет, мир' }, { id: 7 });
+  await reader.until(() => reader.player.some((m) => m.type === 'play'), 'reading');
   assert.equal(await status(b), 'playing', 'the dub is still on');
   assert.ok(!b.player.some((m) => m.type === 'track-stop'), 'its track was not stopped');
-  await b.fromPopup({ type: 'stop' });
+  await reader.fromPopup({ type: 'stop' });
   await b.settle();
   assert.equal(await status(b), 'playing', 'stopping the reading leaves the dub');
 });
@@ -743,13 +759,14 @@ test('interface: reading a selection while the dub plays leaves the dub on', asy
 test('interface: switching the dub on does not stop a reading', async () => {
   const s = new FakeServer({ ready: true });
   const b = new Bench(s);
-  await b.fire('menu', { menuItemId: 'read-selection', selectionText: 'Привет' }, { id: 7 });
-  await b.until(() => b.player.some((m) => m.type === 'play'), 'reading');
-  const reading = (await b.fromPopup({ type: 'get-state' })).status, from = b.player.length;
+  const reader = new Bench(s, {product: 'page-reader'});
+  await reader.fire('menu', { menuItemId: 'read-selection', selectionText: 'Привет' }, { id: 7 });
+  await reader.until(() => reader.player.some((m) => m.type === 'play'), 'reading');
+  const reading = (await reader.fromPopup({ type: 'get-state' })).status, from = reader.player.length;
   await on(b);
   await b.until(async () => (await status(b)) === 'playing', 'dub playing');
-  assert.ok(!b.player.slice(from).some((m) => m.type === 'stop'), 'the reading was not stopped');
-  assert.equal((await b.fromPopup({ type: 'get-state' })).status, reading);
+  assert.ok(!reader.player.slice(from).some((m) => m.type === 'stop'), 'the reading was not stopped');
+  assert.equal((await reader.fromPopup({ type: 'get-state' })).status, reading);
 });
 
 test('interface: the popup sees the dub as a line, without controls', async () => {
@@ -758,12 +775,78 @@ test('interface: the popup sees the dub as a line, without controls', async () =
   await b.until(async () => (await status(b)) === 'playing', 'playing');
   const st = await b.fromPopup({ type: 'get-state' });
   assert.equal(st.dub.on, true); assert.equal(st.dub.status, 'playing'); assert.equal(st.dub.tabId, 7);
-  assert.equal(st.status, 'idle', 'the reading is idle');
+  assert.equal(st.status, undefined, 'VoiceOn exposes no reader session');
 });
 
 // ---- captions taken in the page (0.14) and the error log (0.14.1) ------------------------------------------------
 const withCaptions = (b) => { b.playerResponse.captions = { playerCaptionsTracklistRenderer: { captionTracks: [
   { languageCode: 'en', kind: 'asr', name: { simpleText: 'English (auto)' } }] } }; };
+
+function chromeBench(Translator) {
+  const s = new FakeServer({ steps: ['queued', 'ready'] });
+  const b = new Bench(s); withCaptions(b);
+  Object.assign(b.tabs.get(7), { Translator, AbortController, AbortSignal });
+  const reply = data => ({ ok: true, status: 200, json: async () => data });
+  const fetch = s.fetch.bind(s);
+  s.fetch = async (url, opts) => {
+    const u = new URL(url), job = u.searchParams.get('job');
+    if (u.pathname === '/dub/status' && !s.submitted)
+      return reply({ job, state: 'awaiting_translation', translation: { provider: 'chrome',
+        received: 0, lines: 1, source: 'en', target: 'ru' } });
+    if (u.pathname === '/dub/lines') return reply({ job, state: 'awaiting_translation',
+      received: 0, lines: [{ i: 0, text: 'hello there' }] });
+    if (u.pathname === '/dub/translate') {
+      s.submitted = JSON.parse(opts.body);
+      return reply({ accepted: 1, remaining: 0 });
+    }
+    const r = await fetch(url, opts);
+    if (u.pathname === '/dub/prepare' && JSON.parse(opts.body).check)
+      return reply({ ...await r.json(), translator: 'chrome' });
+    return r;
+  };
+  return b;
+}
+
+test('Chrome translates only the original captions and releases its engine', async () => {
+  let closed = false;
+  const b = chromeBench({ availability: async () => 'available',
+    create: async ({ sourceLanguage, targetLanguage }) => ({
+      translate: async text => [sourceLanguage, targetLanguage, text].join('/'),
+      destroy: () => { closed = true; },
+    }) });
+  await on(b);
+  await b.until(() => opened(b), 'translated audio');
+  assert.deepEqual(b.server.submitted, { job: 'job1', lines: [{ i: 0, t: 'en/ru/hello there' }] });
+  assert.equal(b.server.prepares[0].translator, 'chrome');
+  assert.equal(b.server.prepares[0].captions.draft, undefined);
+  assert.ok(b.timedtextAsked.every(url => !url.includes('tlang=')));
+  assert.ok(closed);
+});
+
+test('a browser without Translator cancels the job and explains why', async () => {
+  const b = chromeBench(undefined);
+  await on(b);
+  await b.until(() => /Chrome Translator is unavailable/.test(b.note()), 'unsupported pair');
+  assert.deepEqual(b.server.cancels, ['job1']);
+  assert.equal(b.server.submitted, undefined);
+  assert.ok(!opened(b));
+  await on(b);
+});
+
+test('turning off voice-over aborts Chrome and never sends a stale translation', async () => {
+  let release, stopped = false;
+  const b = chromeBench({ availability: async () => 'available',
+    create: async () => ({ translate: () => new Promise(resolve => { release = resolve; }),
+      destroy: () => { stopped = true; } }) });
+  await on(b);
+  await b.until(() => release, 'translation in flight');
+  await on(b);
+  await b.until(() => stopped, 'translator destroyed');
+  release('поздний ответ');
+  await b.settle(20);
+  assert.equal(b.server.submitted, undefined);
+  assert.ok(!opened(b));
+});
 
 test('captions: a new dub takes the captions and YouTube\'s translation from the page', async () => {
   const s = new FakeServer();
@@ -797,12 +880,39 @@ test('captions: with these captions already on screen the player is made to ask 
 
 test('the panel says whose translation is heard', async () => {
   // 0.21 («Маршруты»): YouTube's own translation, or our translator's; captions in the language to hear need none
-  for (const [route, note] of [['youtube', 'Chinese, auto-generated captions · YouTube translation'], ['translator', 'Chinese, auto-generated captions · Configured translator'],
-    ['captions', 'Chinese, auto-generated captions']]) {
+  for (const [route, note] of [['youtube', 'Chinese, auto-generated captions · YouTube translation'], ['translator', 'Chinese, auto-generated captions · Translator not recorded'],
+    ['captions', 'Chinese, auto-generated captions · No translation needed']]) {
     const s = new FakeServer({ ready: true, route });
     const b = new Bench(s);
     await on(b);
     await b.until(async () => (await b.fromPage({ type: 'get-state', tabCheck: true }, 7)).captions === note, `the note for ${route}`);
+  }
+});
+
+test('source labels follow the saved manifest, including fallback, not current settings', async () => {
+  for (const [by, data, label] of [
+    ['chrome', {}, 'Translated by Chrome Translator'],
+    ['agent', {}, 'Translated by MCP agent'],
+    ['api', {provider:'local',model:'gemma'}, 'Translated by Model · gemma'],
+    ['api', {provider:'claude',model:'haiku',youtube_draft:true}, 'YouTube translation revised by Claude Code · haiku'],
+    ['api', {provider:'claude',youtube_draft:true,youtube_suffix:15}, 'Claude Code, then YouTube after a translation error'],
+    ['youtube', {translator_failed:'private provider error'}, 'YouTube translation (translator failed)'],
+    ['api', {asr:'whisper-large-v3'}, 'Whisper · Translator not recorded'],
+  ]) {
+    const s = new FakeServer({ready:true, route: by === 'youtube' ? 'youtube' : 'translator'});
+    const fetch = s.fetch.bind(s);
+    s.fetch = async (url, opts) => {
+      const r = await fetch(url, opts);
+      if (new URL(url).pathname !== '/dub/manifest') return r;
+      const m = await r.json();
+      Object.assign(m.captions, data);
+      return { ...r, json: async () => ({ ...m, translated_by: by }) };
+    };
+    const b = new Bench(s);
+    await on(b);
+    await b.until(async () => (await b.state()).captions.endsWith(label), label);
+    assert.ok(!(await b.state()).captions.includes('private provider error'));
+    await on(b);
   }
 });
 
@@ -976,4 +1086,44 @@ test('copy: captions that could not be had are not called missing', async () => 
 test('copy: a video without captions says so', async () => {
   const b = new Bench(new FakeServer());
   assert.deepEqual(JSON.parse(JSON.stringify(await b.fromPage({ type: 'dub-copy' }))), { none: true });
+});
+
+test('a measured fast server releases the first 30s piece, but waits for two at double speed', async () => {
+  for (const rate of [1,2]) {
+    let ready = [];
+    const s = slowServer(() => ready);
+    const old = s.status.bind(s);
+    s.status = (...args) => ({...old(...args),voice_cost:0.2});
+    const b = new Bench(s);
+    watching(b);
+    b.video.playbackRate=rate;
+    await on(b);
+    await b.until(() => b.video.paused, 'held before the first piece');
+    ready=[0];
+    if (rate===2) {
+      await b.until(() => /0:30 of 1:00 ready/.test(b.note()), 'double speed reserve');
+      assert.equal(b.video.paused,true);
+      ready=[0,1];
+    }
+    await b.until(() => !b.video.paused, 'adaptive release');
+    assert.equal(await status(b),'playing');
+    await on(b);
+  }
+});
+
+for (const captions of [true,false]) test('YouTube choices limit page requests, captions=' + captions, async () => {
+  const s = new FakeServer({steps:['queued','ready']});
+  const b = new Bench(s); withCaptions(b);
+  const fetch = s.fetch.bind(s);
+  s.fetch = async (url, opts) => {
+    const r = await fetch(url, opts);
+    if (new URL(url).pathname !== '/dub/prepare' || !JSON.parse(opts.body).check) return r;
+    const data = await r.json();
+    return {ok:true,status:200,json:async () => ({...data,youtube_captions:captions,youtube_translate:false})};
+  };
+  await on(b);
+  await b.until(() => opened(b), 'audio');
+  assert.equal(!!s.prepares[0].captions,captions);
+  assert.ok(!b.timedtextAsked.some(url => url.includes('tlang=')));
+  if (!captions) assert.equal(b.timedtextAsked.length,0);
 });

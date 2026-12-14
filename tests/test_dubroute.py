@@ -123,53 +123,50 @@ def test_the_draft_rule_is_asked_with_the_configured_translator_not_the_jobs_mod
     assert route.drafts(plan, route.translator("api", "local")) is None
 
 
-# 0.27: the language of a caption track is checked against its text (spec «Язык субтитров проверяется по тексту»)
-ZH = [line(0.2, "好 了 吗？ 好 了， 开 始 了。"), line(2.1, "大 家 好， 我 是 飞 行 员 王 晨。"),
-      line(4.0, "大 家 好， 我 是 严 忠 岳。")]
+# The same local check applies before translation and when the original might be voiced.
+import caption_language as language
+
+DE = "Wir fahren heute mit dem Zug nach Berlin und kommen am Abend an."
+UK = "Сьогодні ми їдемо потягом до Києва і повертаємося додому ввечері."
 
 
-def test_chinese_text_labelled_english_is_not_voiced_as_english():
-    tb = captions("en", ZH)
-    assert route.real_language(tb, "en") == ("zh", "script")
-    assert route.choose({**tb, "language": "zh"}, "en")["route"] == "translator"
+def test_mislabeled_same_script_and_other_scripts():
+    for label, text, expected in [
+        ("en", DE, "de"), ("en", "Die Straße führt über die Brücke zurück in die Stadt.", "de"),
+        ("en", "La estación se encuentra en el centro de la ciudad y abre cada mañana.", "es"),
+        ("en", "Aujourd’hui nous allons prendre le train pour Paris et nous arriverons ce soir.", "fr"),
+        ("en", "Hoje vamos viajar de trem para a cidade e vamos voltar amanhã de manhã.", "pt"),
+        ("en", "Bugün İstanbul’a gidiyoruz ve yarın öğleden sonra eve döneceğiz.", "tr"),
+        ("en", "Tänään matkustamme junalla Helsinkiin ja palaamme kotiin huomenna.", "fi"),
+        ("en", "Vandaag gaan we met de trein naar Amsterdam en morgen komen we weer thuis.", "nl"),
+        ("en", "Oggi prenderemo il treno per Roma e torneremo a casa domani mattina.", "it"),
+        ("en", "Dzisiaj jedziemy pociągiem do Warszawy i wrócimy do domu jutro rano.", "pl"),
+        ("en", "Hôm nay chúng tôi đi tàu đến Hà Nội và sẽ trở về nhà vào ngày mai.", "vi"),
+        ("en", "Bugun biz Toshkentga poyezdda boramiz va ertaga uyga qaytamiz.", "uz"),
+        ("ru", UK, "uk"), ("uk", "Сегодня мы едем на поезде в Москву и вернёмся домой вечером.", "ru"),
+        ("en", "我们今天要去北京，明天早上回来。", "zh"),
+        ("zh", "We are taking the train to London and will arrive late this evening.", "en")]:
+        track = captions(label, [line(0, text)])
+        detected, by = language.identify(track)
+        assert detected == expected and by
+        assert route.choose({**track,"language":detected}, label)["route"] == "translator"
 
 
-def test_text_in_the_script_of_its_label_keeps_the_label_without_a_translator():
-    assert route.real_language(captions("en"), "en") == ("en", None)
-    assert route.real_language(captions("ru", RU), "en") == ("ru", None)
+def test_letter_evidence_and_proper_names():
+    assert language.detect(["Die Straße führt über die Brücke."]) == "de"
+    assert language.detect(["Її ім’я Єва"]) == "uk"
+    assert language.detect(["Today we will speak with Mr Müller about his new book and the history of the city."]) == "en"
+    assert language.detect(["OK"]) is None
 
 
-def test_the_translator_confirms_a_label_that_matches_the_language_to_hear():
-    asked = []
-    def ask(texts):
-        asked.append(texts)
-        return "es"
-    assert route.real_language(captions("en"), "en", ask) == ("es", "translator")
-    assert asked and "where are the governors" in asked[0][0]
+def test_detect_across_track():
+    assert language.detect(["Welcome to the show. " * 80, DE * 160]) == "de"
 
 
-def test_the_translator_agrees_and_the_label_stays():
-    assert route.real_language(captions("en"), "en", lambda texts: "en") == ("en", None)
+def test_wrong_language_draft_rejected():
+    assert not route.usable([line(0, DE)], "en", [line(0, UK)])
 
 
-def test_the_translator_is_not_asked_when_the_track_goes_to_it_anyway():
-    def ask(texts):
-        raise AssertionError("asked")
-    assert route.real_language(captions("en"), "ru", ask) == ("en", None)
-    assert route.real_language(captions("en", ZH), "en", ask) == ("zh", "script")
-
-
-def test_a_translator_that_fails_leaves_the_language_found_by_script():
-    def ask(texts):
-        raise RuntimeError("down")
-    assert route.real_language(captions("en"), "en", ask) == ("en", None)
-    assert route.real_language(captions("en"), "en", lambda texts: None) == ("en", None)
-
-
-def test_latin_text_labelled_chinese_is_unknown_and_the_translator_is_asked():
-    assert route.real_language(captions("zh"), "zh") == ("und", "script")
-    assert route.real_language(captions("zh"), "zh", lambda texts: "en") == ("en", "translator")
-
-
-def test_a_label_of_an_unknown_script_is_not_checked_by_script():
-    assert route.real_language(captions("ka", ZH), "en") == ("ka", None)
+def test_matching_language_kept():
+    assert language.identify(captions("en")) == ("en", None)
+    assert language.identify(captions("ru", RU)) == ("ru", None)

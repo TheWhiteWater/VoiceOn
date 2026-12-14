@@ -18,7 +18,7 @@ from num2words import num2words
 
 import translate
 from ru import accent, translit
-from . import ROOT
+from . import ROOT, qwen_uk
 from .http import HTTPException
 
 log = logging.getLogger("voiceon")
@@ -47,13 +47,33 @@ en_model = None     # Silero v3_en, None when the file is not on disk
 OMNI = "omnivoice:"
 OMNI_PRESETS = ["female, middle-aged", "female, young adult", "male, middle-aged", "male, low pitch",
                 "male, young adult", "female, elderly", "male, elderly"]
-OMNI_LANGS = ("ru", "en", "zh")
+OMNI_LANGS = ("ru", "en", "zh", "uk")
+
+
+def video_voice(voice):
+    return (voice or "").startswith((OMNI, qwen_uk.PREFIX))
+
+
+def dub_voice(lang, requested, previous):
+    """An explicit choice takes precedence. Do not silently reuse an old Ukrainian engine."""
+    if requested.startswith(qwen_uk.PREFIX):
+        preset = requested[len(qwen_uk.PREFIX):]
+        if lang != "uk" or preset not in OMNI_PRESETS:
+            raise HTTPException(400, "Invalid Ukrainian voice")
+        return requested if qwen_uk.weights() or qwen_uk.supported() else OMNI + preset
+    if requested:
+        return requested
+    if lang == "uk":
+        return (qwen_uk.PREFIX if qwen_uk.weights() or qwen_uk.supported() else OMNI) + OMNI_PRESETS[0]
+    return previous or OMNI + OMNI_PRESETS[0]
 
 
 def voices():
     """Voices per language ('random' Silero voices left out: they change every call). OmniVoice voices are
     listed for every language it reads; its worker starts on first use."""
     out = {"ru": [v for v in (model.speakers if model else [SPEAKER]) if v != "random"]}
+    if model is None and (ROOT / ".venv/voiceon-only").exists():
+        out.clear()
     if en_model:
         out["en"] = [v for v in en_model.speakers if v != "random"]
     if omnivoice_available():
@@ -63,15 +83,19 @@ def voices():
 
 
 def effective(lang, voice=None):
-    """(language, voice) a paragraph is really read with. An OmniVoice voice reads ru, en and zh as they are;
+    """(language, voice) a paragraph is really read with. An OmniVoice voice reads the supported languages as they are;
     Silero needs ru (or en with its English model); an unknown voice falls back to the language's default."""
     if (voice or "").startswith(OMNI) and omnivoice_available():
         return lang, voice
-    if lang == "zh" or (lang == "en" and en_model is None):
+    if lang == "ru" and model is None and (ROOT / ".venv/voiceon-only").exists():
+        return lang, OMNI + OMNI_PRESETS[0]
+    if lang in ("zh", "uk") or (lang == "en" and en_model is None):
         if omnivoice_available():
             return lang, OMNI + OMNI_PRESETS[0]
         if lang == "en":
             raise HTTPException(503, "No English voice is installed. Run sh install.sh --cpu in the VoiceOn folder and restart the server.", "missingEnglish")
+        if lang == "uk":
+            raise HTTPException(503, "Ukrainian requires OmniVoice.", "missingUkrainian")
         raise HTTPException(503, "To read Chinese, install OmniVoice with CUDA or ROCm support.", "missingChinese")
     selected_model = en_model if lang == "en" else model
     default = EN_VOICE if lang == "en" else SPEAKER
@@ -94,7 +118,7 @@ CJK = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
 
 
 def resolve(text, mode, hint):
-    if mode in ("ru", "en", "zh"):
+    if mode in OMNI_LANGS:
         return mode
     if len(CJK.findall(text)) > len(LAT.findall(text)) + len(CYR_ALL.findall(text)):
         return "zh"
@@ -240,7 +264,7 @@ def omnivoice_available():
 
 
 def require_dub_voice(voice):
-    if (voice or "").startswith(OMNI) and not omnivoice_available():
+    if video_voice(voice) and not omnivoice_available():
         raise HTTPException(503, "Video voice-over requires OmniVoice on a CUDA or ROCm GPU. Run sh install.sh on a supported GPU machine. "
                                  "Page reading works on CPU.", "videoRequiresGPU")
 
@@ -280,11 +304,26 @@ def worker_synth(text, lang, voice, duration=None):
 BATCH_PHRASES = int(os.environ.get("VOICEON_BATCH", "8"))
 
 
-def worker_synth_batch(items):
+def qwen_batch(texts, voice, estimate):
+    preset = voice[len(qwen_uk.PREFIX):]
+    if preset not in OMNI_PRESETS:
+        raise ValueError("invalid Qwen reference")
+    ref = "uk-" + "".join(c if c.isalnum() else "_" for c in preset) + ".wav"
+    if not (ROOT / "cache/voices" / ref).is_file():
+        # The OmniVoice worker persists its Ukrainian reference and transcript on first use.
+        worker_synth("Добрий день.", "uk", preset)
+        if not (ROOT / "cache/voices" / ref).is_file():
+            raise OSError("Ukrainian voice reference unavailable")
+    limit = min(900, max(120, int(estimate * 25 + 32)))
+    clips = qwen_uk.worker.batch([clean(t) for t in texts], ref, limit)
+    return [(match_level(c, 24000), 24000) if len(c) else (c, 24000) for c in clips]
+
+
+def worker_synth_batch(items, *, steps=32):
     """[{text, lang, voice (OmniVoice description), duration}] -> [(audio, sr)], one GPU call."""
     import base64
     ensure_worker()
-    body = {"engine": "omnivoice", "items": [{**i, "text": clean(i["text"])} for i in items]}
+    body = {"engine": "omnivoice", "steps": steps, "items": [{**i, "text": clean(i["text"])} for i in items]}
     req = urllib.request.Request(WORKER + "/synth_batch", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=1800) as r:
         res = json.load(r)
@@ -294,7 +333,7 @@ def worker_synth_batch(items):
 ASR_DIR = pathlib.Path(os.environ.get("VOICEON_ASR_DIR", pathlib.Path.home() / "Models" / "asr" / "whisper-large-v3"))
 
 
-def asr_device():
+def asr_device(prepare=None):
     """Where Whisper runs: "gpu" (main mode) or "cpu" (fallback). Setting asr_device in config.json: auto, gpu, cpu."""
     try:
         want = json.loads(translate.CONFIG.read_text()).get("asr_device", "auto")
@@ -302,7 +341,10 @@ def asr_device():
         want = "auto"
     if want == "cpu":
         return "cpu"
-    can = WORKER_PY.exists() and (ASR_DIR / "model.safetensors").exists()
+    from . import models
+    if WORKER_PY.exists() and prepare and not models.installed("whisper"):
+        prepare("whisper")
+    can = WORKER_PY.exists() and models.installed("whisper")
     if want == "gpu" and not can:
         log.warning("asr_device=gpu, but .venv-tts or %s is missing: CPU", ASR_DIR)
     return "gpu" if can else "cpu"
@@ -320,6 +362,10 @@ def worker_asr(path, windows, lang):
 
 def load_models():
     global model
+    if (ROOT / ".venv/voiceon-only").exists():
+        ready.set()
+        log.info("ready in video-only mode")
+        return
     t0 = time.time()
     import torch
     torch.set_num_threads(THREADS)

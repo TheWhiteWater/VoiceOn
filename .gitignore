@@ -4,3 +4,4 @@ logs/
 cache/
 .venv/
 .venv-tts/
+build/extensions/

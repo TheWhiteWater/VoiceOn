@@ -11,6 +11,7 @@ import shutil
 import stat
 import time
 
+import caption_language
 import configfile
 
 DEFAULT_GB = 5
@@ -165,6 +166,9 @@ def broken(manifest):
                 i = bisect.bisect_left(times, a - .001)
                 if i == len(times) or times[i] >= b - .001:
                     return "piece has no voiced phrases"
+    target = manifest.get("lang")
+    if target and (actual := caption_language.mismatch([p["text"] for p in phrases], target)):
+        return f"spoken text is {actual}, expected {target}"
     source = captions.get("language", "").split("-")[0]
     if source and source != manifest.get("lang"):
         told = [p for p in phrases if p.get("original")]

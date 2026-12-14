@@ -348,3 +348,19 @@ test('leaving YouTube in the same tab stops its translation and Back restores th
     await expectTrack(read, film);
   });
 });
+
+for (const state of ['voicing','translating']) test('adaptive release plays FLAC while still ' + state, async t => {
+  const {execFileSync} = await import('node:child_process');
+  const firstPiece = execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','sine=frequency=330:sample_rate=24000:duration=22',
+    '-c:a','flac','-f','mp4','-movflags','+empty_moov+frag_keyframe+default_base_moof','-']);
+  const {open,status,withAudio} = await videoJourneys(t,{firstPiece});
+  status.filmA000001 = {state, done:1,total:2,edges:[0,22,31],ready:[0],whole:false,voice_cost:0.18};
+  const tab=await open('filmA000001');
+  await switchDub(tab);
+  await withAudio(async read => {
+    await eventually(() => read('dubAudio && !dubAudio.paused && dubAudio.currentTime > 0.7'),
+      'first fragment did not play');
+    assert.equal(await tab.locator('video').evaluate(v=>v.paused),false);
+    assert.equal(status.filmA000001.state,state);
+  });
+});

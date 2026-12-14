@@ -1,0 +1,17 @@
+{
+  "description": {
+    "message": "Слушайте страницы, выделенные абзацы и сказки на русском или английском. Голос создаётся на вашем Linux-компьютере."
+  },
+  "actionTitle": {
+    "message": "Page Reader: читать вслух"
+  },
+  "openPopup": {
+    "message": "Открыть Page Reader"
+  },
+  "toggleReading": {
+    "message": "Читать или поставить на паузу"
+  },
+  "readSelection": {
+    "message": "Озвучить выделенный текст"
+  }
+}

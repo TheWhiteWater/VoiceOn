@@ -2,15 +2,16 @@
 // Pure: no page, no chrome API; yt.js draws it, tests/dubmenu.test.mjs checks it.
 var VoiceOnMenu = (() => {
   const { t, languageName } = VoiceOnUI;
-  const OMNI = 'omnivoice:';
-  const VOICES = {
-    'female, middle-aged': 'femaleMiddle', 'female, young adult': 'femaleYoung',
-    'female, elderly': 'femaleElderly', 'male, middle-aged': 'maleMiddle',
-    'male, low pitch': 'maleLow', 'male, young adult': 'maleYoung', 'male, elderly': 'maleElderly',
-  };
-  const PRESETS = Object.keys(VOICES).map((v) => OMNI + v);   // when the server has not said which it has
-
-  const voiceName = (id) => { const v = String(id || '').replace(OMNI, ''); return VOICES[v] ? t(VOICES[v]) : v; };
+  const { voicePresets: PRESETS } = VoiceOnUI;
+  const qwen = 'qwen-uk:';
+  const isVoice = (id, lang) => typeof id === 'string' &&
+    (id.startsWith('omnivoice:') || (lang === 'uk' && id.startsWith(qwen)));
+  function voiceName(id, lang) {
+    if (lang !== 'uk') return VoiceOnUI.voiceName(id);
+    const uk = id.startsWith(qwen);
+    const name = VoiceOnUI.voiceName(uk ? id.slice(qwen.length) : id);
+    return (uk ? 'Qwen3 Ukrainian' : 'OmniVoice') + ' · ' + name;
+  }
 
   function trackName(code, fallback, auto) {
     const name = languageName(code, fallback);
@@ -28,7 +29,7 @@ var VoiceOnMenu = (() => {
     }
     return [{ value: '', label: t('autoSource'), hint: t('autoHint') },
       ...[...by.values()].map((t) => ({ value: t.code, label: trackName(t.code, t.name, t.auto) })),
-      { value: 'whisper', label: t('recognize'), hint: t('whisperHint') }];
+      ...(VoiceOnUI.storeVideo ? [] : [{ value: 'whisper', label: t('recognize'), hint: t('whisperHint') }])];
   }
   const sourceLabel = (value, tracks) => sourceOptions(tracks).find((o) => o.value === (value || ''))?.label || value;
 
@@ -48,6 +49,8 @@ var VoiceOnMenu = (() => {
   }
   const words = (text) => (String(text).match(/\S+/g) || []).length;
 
-  return { get LANGS() { return ['ru', 'en', 'zh'].map((value) => ({ value, label: languageName(value) })); },
-    PRESETS, voiceName, trackName, sourceOptions, sourceLabel, captionsText, words };
+  const targets = VoiceOnUI.publicVideo ? ['en', 'uk'] : ['ru', 'en', 'uk'];
+  return { defaultTarget: targets[0], supportsTarget: code => targets.includes(code),
+    get LANGS() { return targets.map((value) => ({ value, label: languageName(value) })); },
+    PRESETS, voiceName, isVoice, trackName, sourceOptions, sourceLabel, captionsText, words };
 })();

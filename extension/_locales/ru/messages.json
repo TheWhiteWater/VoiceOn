@@ -1,17 +1,11 @@
 {
   "description": {
-    "message": "Читайте страницы вслух и озвучивайте видео YouTube. Синтез речи работает на вашем компьютере. Вы можете выбрать переводчик."
+    "message": "Слушайте видео YouTube на русском, английском или украинском. Голос за кадром создаётся на вашем Linux-компьютере."
   },
   "actionTitle": {
-    "message": "VoiceOn: прочитать страницу"
+    "message": "VoiceOn: озвучка YouTube"
   },
   "openPopup": {
-    "message": "Открыть панель VoiceOn"
-  },
-  "toggleReading": {
-    "message": "Читать или поставить на паузу"
-  },
-  "readSelection": {
-    "message": "Озвучить выделенный текст"
+    "message": "Открыть VoiceOn"
   }
 }

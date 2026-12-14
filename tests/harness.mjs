@@ -5,8 +5,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const EXT = new URL('../extension/', import.meta.url);
-const read = (f) => readFileSync(new URL(f, EXT), 'utf8');
+import { productDirectory } from './built-products.mjs';
 const tick = () => new Promise((ok) => setImmediate(ok));
 
 // ---- the VoiceOn server ----------------------------------------------------------------------------
@@ -156,10 +155,11 @@ function page(bench, tabId, video = bench.video, videoId = bench.videoId) {
 
 // ---- Chrome around the service worker ------------------------------------------------------------------
 export class Bench {
-  constructor(server = new FakeServer(), { shorts = false } = {}) {
+  constructor(server = new FakeServer(), { shorts = false, product = 'voiceon' } = {}) {
     this.server = server;
     this.shorts = shorts;            // 0.26: the page is a Short: #shorts-player, and a hidden #movie_player beside it
-    this.manifest = JSON.parse(read('manifest.json'));
+    this.read = file => readFileSync(new URL(file, productDirectory(product)), 'utf8');
+    this.manifest = JSON.parse(this.read('manifest.json'));
     this.videoId = 'abcdefghijk';
     this.video = new FakeVideo();
     this.playerResponse = { videoDetails: { videoId: this.videoId }, captions: null };
@@ -207,7 +207,7 @@ export class Bench {
         insertCSS: async () => {},
         executeScript: async ({ target, func, args = [], files }) => {
           const pg = this.tabs.get(target.tabId);
-          if (files) { this.injected.push(...files.map((f) => [target.tabId, f])); for (const f of files) vm.runInContext(read(f), pg); return [{ result: undefined }]; }
+          if (files) { this.injected.push(...files.map((f) => [target.tabId, f])); for (const f of files) vm.runInContext(this.read(f), pg); return [{ result: undefined }]; }
           return [{ result: vm.runInContext(`(${func})`, pg)(...args) }];   // the function runs in the page
         },
       },
@@ -219,8 +219,8 @@ export class Bench {
       setTimeout: (f, ms = 0) => { if (ms < 10000) setImmediate(f); return 0; }, clearTimeout() {},
     });
     ctx.self = ctx;
-    ctx.importScripts = (...files) => files.forEach((f) => vm.runInContext(read(f), ctx));
-    vm.runInContext(read('background.js'), ctx);
+    ctx.importScripts = (...files) => files.forEach((f) => vm.runInContext(this.read(f), ctx));
+    vm.runInContext(this.read('background.js'), ctx);
     this.bg = ctx;
   }
 

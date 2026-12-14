@@ -98,7 +98,9 @@ class RequestHandler(LoopbackRequestHandler):
                     data = json.loads(self.rfile.read(n) or b"{}")
                 except ValueError:
                     raise HTTPException(400, "body is not JSON")
-                result = fn(model(data))
+                request = model(data)
+                request._origin = self.headers.get("Origin", "")
+                result = fn(request)
             else:
                 result = fn(**kwargs)
             if isinstance(result, Response):

@@ -1,0 +1,17 @@
+VoiceOn
+
+Hear YouTube captions in English or Ukrainian with a voice generated on your Linux computer.
+
+Following a software tutorial? Keep your eyes on the instructor’s cursor. If the speaker’s English is hard to follow, choose English and listen to the same captions in a different voice. No translation account is needed for this.
+
+For videos in another language, use a matching caption track, YouTube auto-translation or a translator you choose. Options include a local model, a compatible API, ChatGPT and Claude Code. External services can receive caption text and may require a subscription or charge fees.
+
+Choose a voice in the player, adjust the volume of the narration and the original sound separately, and replay previously generated tracks from local storage.
+
+Before installing
+• Requires a separate Linux companion, a supported NVIDIA CUDA or AMD ROCm GPU and model downloads.
+• Requires available YouTube captions. Timing and accuracy depend on the captions.
+• Free for personal and other noncommercial use.
+
+Setup guide
+https://github.com/TheWhiteWater/VoiceOn#chrome-web-store

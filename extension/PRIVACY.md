@@ -2,9 +2,17 @@
 
 VoiceOn runs a browser extension and a service on your computer. VoiceOn has no developer-operated account service or analytics endpoint.
 
-**Reading a page.** When you ask VoiceOn to read, the extension extracts the article or your selection and sends its text to the speech service on your computer. The browser keeps the current reading position and text in session storage. The service holds synthesized paragraphs in memory. The normal synthesis log records job identifiers, timings and errors.
+**Using the player.** VoiceOn reads the current YouTube video identifier, available caption tracks, caption text and playback position to prepare and synchronize speech. It can request automatic translations from YouTube when enabled. Copy captions writes text to your clipboard on request. Language identification runs locally. Speech synthesis runs on your computer.
 
-**Dubbing a video.** VoiceOn requests captions from YouTube. When it needs to recognize speech, it can download the video's audio and transcribe it locally. The selected translator can receive captions or recognized speech, timing information and translation instructions, including for language detection. The default translator address is on your computer and requires a running local model. Choosing a network address, a cloud API or Claude Code can send that material to the selected service. An MCP client can request the original and translated transcript for use with its own model.
+**Chrome Web Store.** This build requires YouTube captions. The separate unpacked build can also download video audio for local transcription when captions are unavailable or speech recognition is selected.
+
+**Translation.** A local model can translate on your computer. If you choose a network API or Claude Code, caption text, translation instructions and timing information can go to that endpoint or to the provider configured in Claude Code. An API key is sent to the endpoint you configure. Use HTTPS for remote endpoints. In installations with MCP enabled, a connected client can request original and translated text for its own model.
+
+**ChatGPT.** The local companion handles OpenAI sign-in. It stores credentials in an owner-only file next to the configuration. Testing sends a fixed sample. After activation, OpenAI can receive transcript text, draft translations, timing constraints and prompts during voice-over, including in the background. This uses your ChatGPT plan or credits. VoiceOn sends no audio or video to OpenAI. Disconnect attempts revocation and clears local tokens. The registration ID, host ID and account identifier remain for reconnection.
+
+**Chrome Translator (older configurations).** When selected, the browser translates captions on this device. Chrome may download language packs. VoiceOn skips YouTube’s translation draft and does not fall back to a cloud translator if Chrome cannot translate a language pair.
+
+**Model downloads.** The local service contacts Hugging Face for optional model files and GitHub for the built-in Gemma runtime. These downloads do not include captions or video identifiers. Choosing Ukrainian with Qwen or requesting recognition in an unpacked build can start a download automatically. The Models section manages private copies under the installation directory. Shared weights remain in their original folders.
 
 **Storage.** Browser settings and recent error records stay in extension storage. VoiceOn keeps the translator configuration and any saved API key in an owner-readable file, normally `~/.config/voiceon/config.json`. Video audio, captions, transcripts, translations and generated voices can be cached under `cache/` in the installation directory. The dub size limit applies to `cache/dubs/`. TubeBridge can also keep a video in its local VoiceOn corpus.
 

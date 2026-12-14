@@ -406,22 +406,18 @@ def test_claude_gets_twelve_requests_at_once():
     assert translate.PARALLEL["claude"] == 12
 
 
-# 0.27: the translator is asked which language a caption track is in
-def test_language_of_reads_the_code_from_the_reply():
-    got = []
+def test_compact_translation_is_validated_and_can_retry_in_full_format():
+    units = lines_of("Where?", "Here.")
+    prompts = []
+
     def complete(prompt):
-        got.append(prompt)
-        return '{"language": "zh-Hans"}'
-    assert translate.language_of(["大 家 好", "我 是 飞 行 员"], complete) == "zh"
-    assert "大 家 好" in got[0] and "ISO 639-1" in got[0]
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return '{"sentences":[[1,1,"Де?"]]}'
+        return answer((1, 1, "Де?"), (2, 2, "Тут."))
 
-
-def test_language_of_gives_none_for_an_answer_that_is_not_a_code():
-    assert translate.language_of(["hello"], lambda p: "I think it is English") is None
-    assert translate.language_of(["hello"], lambda p: '{"language": "English"}') is None
-
-
-def test_language_of_sends_at_most_the_start_of_the_track():
-    got = []
-    translate.language_of(["word " * 100] * 50, lambda p: got.append(p) or '{"language": "en"}')
-    assert len(got[0]) < 2200
+    got = translate.sentences(units, "uk", complete=complete, compact=True)
+    assert len(prompts) == 2 and "[from,to,t]" in prompts[0] and "[from,to,t]" not in prompts[1]
+    assert got == translate.sentences(units, "uk", compact=True,
+                                      complete=lambda p: '{"sentences":[[1,1,"Де?"],[2,2,"Тут."]]}')
+    assert translate.parse_sentences('[[1,1,"text"],[2,2]]') is None

@@ -1,17 +1,11 @@
 {
   "description": {
-    "message": "Read pages aloud and add a voice-over to YouTube. Speech runs on your computer. Choose your own translator."
+    "message": "Hear YouTube videos in English, Russian or Ukrainian with a voice-over generated on your Linux computer."
   },
   "actionTitle": {
-    "message": "VoiceOn: read aloud"
+    "message": "VoiceOn: YouTube voice-over"
   },
   "openPopup": {
-    "message": "Open the VoiceOn popup"
-  },
-  "toggleReading": {
-    "message": "Read or pause"
-  },
-  "readSelection": {
-    "message": "Read selected text aloud"
+    "message": "Open VoiceOn"
   }
 }

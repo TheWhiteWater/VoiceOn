@@ -1,5 +1,5 @@
 // VoiceOn video dubbing in the YouTube page (docs/spec/video-dub.md, version 7). While the dub is on this script
-// holds the video: it plays only with 3 minutes voiced in one stretch from the playhead (dubGate, sync.js, given here
+// holds the video: it plays only with a continuous reserve in one stretch from the playhead (dubGate, sync.js, given here
 // through setReady), else it is paused with a note on the player ("Ждём озвучку: озвучено 1:20 из 3:00") and goes on
 // by itself once they are. A play pressed while waiting is undone; a pause of the person is theirs (no waiting, no
 // play by us). A hidden tab pauses the video (focus). Ads are left alone. It reports the video's position, speed and
@@ -19,6 +19,7 @@
   let video = null, timer = null, nativeVolume = 1, appliedVolume = null;
   let film = '', epoch = null, filmTime = 0, adObserver = null, wasAd = false;
   let on = false, waiting = false;                     // the dub holds the video; it waits for its dub now
+  let voiceCost = null;
   let edges = [], voiced = new Set(), final = false;   // pieces of the track (seconds) and those made
   // 0.17 («Стыки»): the piece whose end the video waits at while the player finishes its voice, or -1
   let holding = -1;
@@ -69,7 +70,7 @@
   const isAd = () => !!player()?.classList?.contains?.('ad-showing');
   const visible = () => document.visibilityState !== 'hidden';
   const byPerson = () => navigator.userActivation?.isActive ?? true;   // a click or a key just now
-  const gateNow = () => dubGate({ edges, ready: [...voiced], final, t: video ? video.currentTime : 0 });
+  const gateNow = () => dubGate({ edges, ready: [...voiced], final, cost: voiceCost, rate: video?.playbackRate || 1, t: video ? video.currentTime : 0 });
 
   function report() {
     if (!video) return;
@@ -146,7 +147,7 @@
     else if (!video.seeking && byPerson()) waiting = false;
     drawNote(); report();
   }
-  // a jump made while the video played (or waited to play) keeps it going: held where 3 minutes are not voiced
+  // a jump made while the video played (or waited to play) keeps it going: held where the reserve is insufficient
   // yet, even when YouTube paused it itself during the jump
   let playingAtSeek = false;
   function onSeeking() {
@@ -162,7 +163,7 @@
     const was = playingAtSeek; playingAtSeek = false;
     if (on && !isAd()) {
       if (waiting) check();
-      else if ((was || !video.paused) && !gateNow().ok) hold();   // a jump to where 3 minutes are not voiced
+      else if ((was || !video.paused) && !gateNow().ok) hold();   // a jump to where the reserve is insufficient
     }
     drawNote(); report();
   }
@@ -277,7 +278,7 @@
     check(); report();
   }
 
-  // The dub switched on: the video is held until its 3 minutes are voiced (a finished dub plays at once).
+  // The dub switched on: the video is held until a safe reserve is voiced (a finished dub plays at once).
   function start({ duck: d, subs: s, note: n, uiLanguage, epoch: owner } = {}) {
     stop();
     if (d != null) duck = Math.min(1, Math.max(0, +d || 0));
@@ -304,9 +305,90 @@
     return { duration: video.duration, at: video.currentTime };
   }
 
+  // The Translator API runs in the isolated document. A new language pack needs a real click.
+  let translation = null;
+  function closeTranslation() {
+    const session = translation;
+    translation = null;
+    session?.button?.remove();
+    session?.controller.abort();
+    session?.engine?.destroy();
+  }
+
+  async function translateChrome(owner, source, target, lines, last) {
+    const owns = () => on && epoch === owner && film === ytVideoId(location);
+    if (!owns()) return { error: 'chromeFailed' };
+    if (!globalThis.Translator) return { error: 'chromeUnavailable' };
+    const pair = source + ' → ' + target;
+    if (translation?.pair !== pair) {
+      closeTranslation();
+      const session = translation = { pair, controller: new AbortController() };
+      const options = { sourceLanguage: source, targetLanguage: target };
+      const { signal } = session.controller;
+      async function create(event) {
+        if (event) {
+          if (!event.isTrusted || !owns() || signal.aborted) return;
+          event.preventDefault();
+          event.stopPropagation();
+          session.button.remove();
+          session.button = null;
+        }
+        try {
+          const engine = await Translator.create({ ...options, signal });
+          if (signal.aborted || !owns()) engine.destroy();
+          else session.engine = engine;
+        } catch (e) {
+          if (signal.aborted) return;
+          if (!event && e.name === 'NotAllowedError') promptDownload();
+          else session.error = 'chromeFailed';
+        }
+      }
+      function promptDownload() {
+        const b = session.button = document.createElement('button');
+        b.type = 'button';
+        b.id = 'voiceon-chrome-translate';
+        b.style.cssText = 'position:absolute;z-index:1000;top:42%;left:50%;transform:translateX(-50%);' +
+          'border:1px solid #fff;border-radius:10px;padding:12px 18px;background:#164abe;color:white;' +
+          'font:600 16px/1.3 Arial,sans-serif;cursor:pointer;pointer-events:auto';
+        b.textContent = VoiceOnUI.t('chromeDownload', { pair });
+        b.addEventListener('click', create);
+        (player() || video.parentElement).appendChild(b);
+      }
+      try {
+        const state = await Translator.availability(options);
+        if (!owns() || signal.aborted) return { error: 'chromeFailed' };
+        if (state === 'unavailable') session.error = 'chromeUnavailable';
+        else if (state === 'available') await create();
+        else promptDownload();
+      } catch { session.error = 'chromeUnavailable'; }
+    }
+    if (!owns() || !translation || translation.pair !== pair) return { error: 'chromeFailed' };
+    const session = translation;
+    if (session.error) { closeTranslation(); return { error: session.error }; }
+    if (!session.engine) return { wait: true };
+    const result = [];
+    try {
+      const signal = AbortSignal.any([session.controller.signal, AbortSignal.timeout(600000)]);
+      const text = lines.map(line => line.text.replace(/\s+/g, ' ')).join('\n');
+      const translated = (await session.engine.translate(text, { signal })).trim().split(/\r?\n/);
+      if (!owns() || session !== translation || translated.length !== lines.length) throw new Error();
+      for (const [k, line] of lines.entries()) {
+        const t = translated[k].trim();
+        if (!t) throw new Error();
+        result.push({ i:line.i, t });
+      }
+      if (last) closeTranslation();
+      return { lines: result };
+    } catch {
+      if (session === translation) closeTranslation();
+      return { error: 'chromeFailed' };
+    }
+  }
+
   // Off: the video is let go as it is (a paused one stays paused), its own sound is given back.
   function stop(owner) {
     if (owner != null && epoch !== owner) return;
+    closeTranslation();
     endSeam();
     on = false; waiting = false;
     clearInterval(timer); timer = null;
@@ -317,12 +399,12 @@
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener?.('pagehide', onNavigate);
     adObserver?.disconnect(); adObserver = null;
-    edges = []; voiced = new Set(); final = false;
+    edges = []; voiced = new Set(); final = false; voiceCost = null;
     seekTo = null; playingAtSeek = false; film = ''; epoch = null;
   }
 
   // background.js -> page
-  function setReady(e, r, f = false) { edges = e || []; voiced = new Set(r || []); final = !!f; lower(); check(); report(); return voiced.size; }
+  function setReady(e, r, f = false, cost = null) { voiceCost = cost; edges = e || []; voiced = new Set(r || []); final = !!f; lower(); check(); report(); return voiced.size; }
   const setNote = (text) => { note = text || ''; drawNote(); return note; };
   const setLanguage = (language, text) => { VoiceOnUI.setLanguage(language); return setNote(text); };
   const setDuck = (x) => { duck = Math.min(1, Math.max(0, +x || 0)); lower(); return duck; };
@@ -339,5 +421,5 @@
   };
 
   window.__voiceOnDub = { version: VERSION, alive,
-    start, stop, info, setPhrases, setDuck, setReady, setNote, setLanguage, setSubs, subsShown, isWaiting, seamHold, seamDone };
+    start, stop, info, translateChrome, setPhrases, setDuck, setReady, setNote, setLanguage, setSubs, subsShown, isWaiting, seamHold, seamDone };
 })();

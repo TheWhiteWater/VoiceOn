@@ -12,3 +12,6 @@ torchaudio
 faster-whisper
 yt-dlp
 tube-bridge
+
+py3langid==0.4.0
+PyJWT[crypto]>=2.12.1,<3

@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "default_locale": "en",
   "name": "VoiceOn",
-  "version": "0.31.0",
+  "version": "0.45.0",
+  "version_name": "0.45.0 Public",
   "description": "__MSG_description__",
   "action": {
     "default_popup": "popup.html",
@@ -22,12 +23,10 @@
     "service_worker": "background.js"
   },
   "permissions": [
-    "activeTab",
     "scripting",
     "clipboardWrite",
     "offscreen",
     "storage",
-    "contextMenus",
     "nativeMessaging"
   ],
   "host_permissions": [
@@ -41,19 +40,6 @@
         "linux": "Alt+Shift+V"
       },
       "description": "__MSG_openPopup__"
-    },
-    "toggle": {
-      "suggested_key": {
-        "default": "Alt+Shift+R",
-        "linux": "Alt+Shift+L"
-      },
-      "description": "__MSG_toggleReading__"
-    },
-    "read-selection": {
-      "suggested_key": {
-        "default": "Alt+Shift+S"
-      },
-      "description": "__MSG_readSelection__"
     }
   },
   "content_scripts": [

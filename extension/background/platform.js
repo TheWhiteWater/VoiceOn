@@ -23,7 +23,8 @@ function createWorkerPlatform(service, publish, currentVideo) {
       const h = await r.json();
       service.server = h.ready ? 'ok' : 'loading';
       service.serverLangs = h.langs || ['ru'];
-      if (h.voices && Object.keys(h.voices).length) service.serverVoices = h.voices;
+      if (h.voices && Object.keys(h.voices).length) service.serverVoices =
+        typeof VoiceOnMenu !== 'undefined' && h.dub_voices ? h.dub_voices : h.voices;
       if (h.default_voices) service.defaultVoices = h.default_voices;
     } catch { service.server = service.starting ? 'loading' : 'down'; }       // not listening yet while it starts
     return service.server;
@@ -34,7 +35,7 @@ function createWorkerPlatform(service, publish, currentVideo) {
     const ctx = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
     if (ctx.length) return;
     creating ||= chrome.offscreen.createDocument({
-      url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'Plays the speech synthesised for the page',
+      url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'Plays speech from the local companion while the toolbar is closed',
     }).finally(() => { creating = null; });
     await creating;
   }
@@ -77,33 +78,5 @@ function createWorkerPlatform(service, publish, currentVideo) {
       .catch(() => {});
   }
 
-  async function openSettings(tab) {
-    const popup = 'popup.html#settings';
-    try {
-      await chrome.action.setPopup({ tabId: tab?.id, popup });
-      await chrome.action.openPopup({ windowId: tab.windowId });
-    } catch {
-      await chrome.windows.create({ url: chrome.runtime.getURL(popup), type: 'popup', width: 380, height: 640 });
-    } finally {
-      // A later click on the toolbar in this tab still opens the normal reader.
-      await chrome.action.setPopup({ tabId: tab?.id, popup: 'popup.html' }).catch(() => {});
-    }
-    return true;
-  }
-
-  async function config(msg) {
-    const { type, to, ...body } = msg;
-    const options = { signal: AbortSignal.timeout(10000) };
-    if (type === 'set-config') Object.assign(options, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    try {
-      const r = await fetch(`${SERVER}/config`, options);
-      const data = await r.json();
-      return r.ok ? data : { error: data.detail || String(r.status) };
-    } catch {
-      return { error: VoiceOnUI.t('localUnavailable'), reason: VoiceOnUI.msg('localUnavailable') };
-    }
-  }
-
-  return { SERVER, callIn, toPlayer, sleep, checkServer, ensureOffscreen, badge, startServer, report, openSettings, config };
+  return { SERVER, callIn, toPlayer, sleep, checkServer, ensureOffscreen, badge, startServer, report };
 }

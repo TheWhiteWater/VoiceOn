@@ -6,6 +6,7 @@ writes one message to stdin (4-byte length + JSON) and reads one reply the same 
 "start": if nothing listens on 127.0.0.1:3610, the server is launched detached (its own session, so it
 outlives this script), with output in logs/server.log. Installed by native/install.sh.
 """
+import fcntl
 import json, os, pathlib, socket, struct, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -52,10 +53,19 @@ def start():
         return {"ok": False, "code": "installFirst", "folder": str(ROOT),
                 "message": f"Run sh install.sh in {ROOT}, then try starting the server again."}
     LOG.parent.mkdir(exist_ok=True)
-    with open(LOG, "ab") as log, open(os.devnull, "rb") as null:
-        p = subprocess.Popen([str(PYTHON), str(ROOT / "server.py")], cwd=ROOT, stdin=null, stdout=log,
-                             stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
-    return {"ok": True, "started": True, "pid": p.pid}
+    # Keep the same lock in the child while it loads models. Another extension
+    # can then wait on /health without starting a second copy of the server.
+    with (LOG.parent / "native-start.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"ok": True, "started": False, "message": "server is starting"}
+        if listening():
+            return {"ok": True, "started": False, "message": "server is already running"}
+        with open(LOG, "ab") as log, open(os.devnull, "rb") as null:
+            p = subprocess.Popen([str(PYTHON), str(ROOT / "server.py")], cwd=ROOT, stdin=null, stdout=log,
+                                 stderr=subprocess.STDOUT, start_new_session=True, pass_fds=(lock.fileno(),))
+        return {"ok": True, "started": True, "pid": p.pid}
 
 
 if __name__ == "__main__":

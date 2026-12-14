@@ -16,6 +16,22 @@ def read(path):
     return data if isinstance(data, dict) else {}
 
 
+def youtube(path):
+    data = read(path)
+    return {k: data.get(k) is not False for k in ("youtube_captions", "youtube_translate")}
+
+
+DUB_STEPS = (8, 16, 32)
+
+
+def dub_steps(path):
+    data = read(path)
+    steps = data.get("dub_steps")
+    if steps == "auto" or (type(steps) is int and steps in DUB_STEPS):
+        return steps
+    return 16 if data.get("fast_dub") is True else 32  # 0.34 preference
+
+
 @contextmanager
 def edit(path):
     """Serialize read-modify-write requests and only expose complete, owner-readable files."""

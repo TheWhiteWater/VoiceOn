@@ -28,5 +28,12 @@ function createYouTubePage({ callIn, sleep, report }) {
     return r?.result || null;
   }
 
-  return { dubCall, captionsOf, inject, tracks };
+  async function translateChrome(dub, source, target, lines, last) {
+    const [r] = await chrome.scripting.executeScript({ target: dubTarget(dub),
+      func: (...args) => window.__voiceOnDub.translateChrome(...args),
+      args: [dub.epoch, source, target, lines, last] });
+    return await r?.result;
+  }
+
+  return { dubCall, captionsOf, inject, tracks, translateChrome };
 }

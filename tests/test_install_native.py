@@ -129,8 +129,10 @@ def test_native_launcher_supports_previous_and_new_environments(install_dirs, mo
 @pytest.mark.parametrize("gpu,options,torch_gpu,expected", [
     (False, [], False, []),
     (True, ["--cpu"], True, []),
-    (True, [], True, ["k2-fsa/OmniVoice", "openai/whisper-large-v3"]),
-    ("rocm-prefix", [], True, ["k2-fsa/OmniVoice", "openai/whisper-large-v3"]),
+    (True, ["--product", "page-reader"], True, []),
+    (True, ["--product", "voiceon"], True, ["k2-fsa/OmniVoice"]),
+    (True, [], True, ["k2-fsa/OmniVoice"]),
+    ("rocm-prefix", [], True, ["k2-fsa/OmniVoice"]),
     (True, [], False, []),
 ])
 def test_full_installer_prepares_requested_models_and_passes_store_identity(install_dirs, gpu, options, torch_gpu, expected):
@@ -151,7 +153,7 @@ def test_full_installer_prepares_requested_models_and_passes_store_identity(inst
     (imports / "accent.py").write_text(record + "def load(): record('RUAccent')\n")
     (imports / "torch.py").write_text(f"class cuda:\n    @staticmethod\n    def is_available(): return {torch_gpu}\n")
     (imports / "huggingface_hub.py").write_text(
-        record + "def snapshot_download(repo, *, local_dir, revision=None, allow_patterns=None):\n"
+        record + "def snapshot_download(repo, *, local_dir=None, revision=None, allow_patterns=None):\n"
                  "    record(f'{repo}@{revision}' if revision else repo)\n"
     )
     for name, body in {
@@ -185,7 +187,10 @@ def test_full_installer_prepares_requested_models_and_passes_store_identity(inst
             assert (notices / name).read_bytes() == (ROOT / "engines/licenses/omnivoice" / name).read_bytes()
     else:
         assert not notices.exists()
-    assert log.read_text().splitlines() == ["v5_ru", "v3_en", "RUAccent", *expected]
+    video_only = "voiceon" in options
+    assert (checkout / ".venv/voiceon-only").exists() == video_only
+    reader = [] if video_only else ["v5_ru", "v3_en", "RUAccent"]
+    assert log.read_text().splitlines() == reader + expected
     if gpu and not torch_gpu and "--cpu" not in options:
         assert result.returncode != 0
         assert "--cpu" in result.stderr
@@ -193,3 +198,43 @@ def test_full_installer_prepares_requested_models_and_passes_store_identity(inst
     assert result.returncode == 0, result.stdout + result.stderr
     assert (checkout / ".venv-tts").exists() == bool(expected)
     assert_host(home / ".config/chromium/NativeMessagingHosts" / HOST_FILE, checkout, STORE_ID)
+
+    if "voiceon" in options:
+        assert (checkout / ".venv/voiceon-store-id").read_text().strip() == STORE_ID
+
+
+def test_two_products_keep_registration_in_either_order_and_on_parallel_reinstall(install_dirs):
+    from concurrent.futures import ThreadPoolExecutor
+    home, checkout = install_dirs
+    reader_id = "p" * 32
+    for order in [(reader_id, STORE_ID), (STORE_ID, reader_id)]:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            runs = [pool.submit(install, home, checkout, value) for value in order]
+            for run in runs:
+                assert run.result().returncode == 0
+        for browser in ("google-chrome", "chromium"):
+            file = home / ".config" / browser / "NativeMessagingHosts" / HOST_FILE
+            data = json.loads(file.read_text())
+            assert set(data["allowed_origins"]) == {f"chrome-extension://{value}/" for value in order}
+
+
+def test_two_native_start_requests_launch_only_one_loading_server(install_dirs):
+    from concurrent.futures import ThreadPoolExecutor
+    import socket
+    home, checkout = install_dirs
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    # A deliberately slow startup, with no socket yet, makes the race observable.
+    (checkout / "server.py").write_text("import time\ntime.sleep(1)\n")
+    body = json.dumps({"cmd": "start"}).encode()
+    frame = struct.pack("=I", len(body)) + body
+    def invoke(_):
+        proc = subprocess.run([sys.executable, checkout / "native/voiceon_host.py"], input=frame,
+                              env={"HOME": str(home), "VOICEON_PYTHON": sys.executable, "VOICEON_PORT": str(port)},
+                              capture_output=True, check=True)
+        return json.loads(proc.stdout[4:])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(invoke, range(2)))
+    assert all(r["ok"] for r in responses)
+    assert sorted(r["started"] for r in responses) == [False, True]

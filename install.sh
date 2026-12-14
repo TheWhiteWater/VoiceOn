@@ -6,15 +6,22 @@ CDPATH= cd -- "$(dirname -- "$0")"
 here=$(pwd -P)
 
 usage() {
-  echo "Usage: sh install.sh [--cpu] [--extension-id ID]"
+  echo "Usage: sh install.sh [--product page-reader|voiceon|both] [--cpu] [--extension-id ID]"
+  echo "  --product          Install Page Reader for pages, VoiceOn for YouTube, or both together."
   echo "  --cpu              Install the Russian/English page reader without GPU packages or video models."
   echo "  --extension-id ID  Register a Chrome Web Store installation instead of the local extension folder."
 }
 
+product=auto
 cpu_only=false
 extension_id=
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --product)
+      if [ "$#" -lt 2 ]; then usage >&2; exit 2; fi
+      product=$2
+      case "$product" in page-reader|voiceon|both) ;; *) usage >&2; exit 2 ;; esac
+      shift ;;
     --cpu) cpu_only=true ;;
     --extension-id)
       if [ "$#" -lt 2 ]; then usage >&2; exit 2; fi
@@ -32,6 +39,11 @@ command -v uv >/dev/null || { echo "Install uv from https://docs.astral.sh/uv/ a
 command -v ffmpeg >/dev/null || { echo "Install ffmpeg with your package manager and rerun this command."; exit 1; }
 command -v python3 >/dev/null || { echo "Install python3 for the browser helper and rerun this command."; exit 1; }
 
+if [ "$product" = page-reader ]; then cpu_only=true; fi
+if [ "$cpu_only" = true ] && { [ "$product" = voiceon ] || [ "$product" = both ]; }; then
+  echo "VoiceOn needs a supported GPU. Use --product page-reader for CPU reading." >&2
+  exit 2
+fi
 gpu=
 if [ "$cpu_only" = false ]; then
   rocm_info=$(command -v rocminfo || true)
@@ -42,15 +54,25 @@ if [ "$cpu_only" = false ]; then
     gpu=cu128
   fi
 fi
-if [ -n "$gpu" ]; then
-  echo "Installing page reading and GPU video dubbing ($gpu). OmniVoice and Whisper add about 6.4 GB before libraries."
-else
-  echo "Installing the CPU page reader (Russian and English). New video dubs require a supported CUDA or ROCm GPU."
+if [ "$product" = auto ]; then
+  if [ -n "$gpu" ]; then product=both; else product=page-reader; fi
+fi
+if [ -z "$gpu" ] && [ "$product" != page-reader ]; then
+  echo "VoiceOn needs a supported NVIDIA CUDA or AMD ROCm GPU. To install Page Reader, run sh install.sh --product page-reader." >&2
+  exit 1
 fi
 
-echo "== Page reader and local Russian/English speech models"
+echo "== Local companion"
 if [ ! -x .venv/bin/python ]; then uv venv --python 3.12 .venv; fi
-uv pip install --python .venv/bin/python --torch-backend cpu -r requirements-server.txt
+if [ "$product" = voiceon ]; then
+  uv pip install --python .venv/bin/python -r requirements-video.txt
+  # Preserve Page Reader installed by an earlier combined or separate installation.
+  if [ ! -f .venv/page-reader ] && ! ls .venv/lib/python*/site-packages/silero/model/v5_ru.pt >/dev/null 2>&1; then
+    touch .venv/voiceon-only
+  fi
+else
+  echo "== Page Reader and its English and Russian models"
+  uv pip install --python .venv/bin/python --torch-backend cpu -r requirements-server.txt
 # Use Silero's own model catalogue and destination, the same ones the local server reads.
 # Download the accent dictionaries at install time too so reading text works offline afterwards.
 (cd ru && ../.venv/bin/python - <<'PY'
@@ -62,6 +84,9 @@ for language, speaker in (("ru", "v5_ru"), ("en", "v3_en")):
 load()
 PY
 )
+  touch .venv/page-reader
+  rm -f .venv/voiceon-only
+fi
 
 if [ -n "$gpu" ]; then
   echo "== GPU worker and models"
@@ -69,9 +94,13 @@ if [ -n "$gpu" ]; then
   uv pip install --python .venv-tts/bin/python --torch-backend "$gpu" \
     torch torchaudio -r requirements-gpu.txt
   .venv-tts/bin/python -c 'import sys, torch; sys.exit(0 if torch.cuda.is_available() else "GPU unavailable to PyTorch. Check the driver and rerun, or use sh install.sh --cpu.")'
+  mkdir -p .venv-tts/qwen-uk
+  # Qwen3 Ukrainian requires Transformers 4.57 alongside OmniVoice and Whisper.
+  uv pip install --python .venv-tts/bin/python --target .venv-tts/qwen-uk --no-deps \
+    qwen-tts==0.1.1 transformers==4.57.3 tokenizers==0.22.2 huggingface-hub==0.36.2 \
+    accelerate==1.12.0 sox onnxruntime requests charset-normalizer urllib3 certifi idna protobuf flatbuffers
   models=${VOICEON_MODELS:-$HOME/Models/tts}
-  asr=${VOICEON_ASR_DIR:-$HOME/Models/asr/whisper-large-v3}
-  .venv-tts/bin/python - "$models/OmniVoice" "$asr" <<'PY'
+  .venv-tts/bin/python - "$models/OmniVoice" <<'PY'
 import json
 import shutil
 import sys
@@ -83,14 +112,28 @@ engines = json.loads(Path("engines/catalog.json").read_text(encoding="utf-8"))["
 voice = next(engine for engine in engines if engine["id"] == "omnivoice")
 snapshot_download(voice["repo"], revision=voice["revision"], local_dir=sys.argv[1])
 shutil.copytree("engines/licenses/omnivoice", Path(sys.argv[1]) / "VoiceOn-notices", dirs_exist_ok=True)
-snapshot_download("openai/whisper-large-v3", local_dir=sys.argv[2],
-                  allow_patterns=["model.safetensors", "*.json", "*.txt"])
+
 PY
 fi
 
-if [ -n "$extension_id" ]; then sh native/install.sh "$extension_id"; else sh native/install.sh; fi
-echo "VoiceOn is installed in $here"
-echo "To start the server from this folder: .venv/bin/python server.py"
-if [ -z "$extension_id" ]; then
-  echo "In chrome://extensions, enable Developer mode and load the extension folder in this checkout."
+if [ -n "$extension_id" ]; then
+  sh native/install.sh "$extension_id"
+  if [ "$product" = voiceon ]; then
+    printf '%s\n' "$extension_id" > .venv/voiceon-store-id
+  fi
+else
+  builds="$here/build/extensions"
+  if [ "$product" = voiceon ]; then
+    python3 scripts/package_extensions.py --product voiceon --public
+    builds="$builds/public"
+  else
+    python3 scripts/package_extensions.py --product "$product"
+  fi
+  case "$product" in
+    page-reader|voiceon) sh native/install.sh --unpacked "$builds/$product" ;;
+    both) sh native/install.sh --unpacked "$builds/page-reader" --unpacked "$builds/voiceon" ;;
+  esac
+  echo "In chrome://extensions enable Developer mode and use Load unpacked for the product folder(s) printed above."
 fi
+echo "Companion installed in $here"
+echo "To start the server from this folder: .venv/bin/python server.py"

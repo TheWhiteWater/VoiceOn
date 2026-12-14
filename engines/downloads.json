@@ -1,0 +1,120 @@
+{
+  "qwen": {
+    "repo": "aloudreader/qwen3-tts-0.6b-uk-styles",
+    "revision": "117473bc495a17cde8d3198804d28dfa8a57d4a7",
+    "files": {
+      "config.json": [
+        4494,
+        "4e923f500f5c3eeb78d44072e7049b28817c2e04"
+      ],
+      "generation_config.json": [
+        245,
+        "1872b16d4535564abf2db5d6debe6cddd82b7f2e"
+      ],
+      "merges.txt": [
+        1671839,
+        "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0"
+      ],
+      "model.safetensors": [
+        1829344272,
+        "c7b4344119458d6d1fe0131525bec99a1255f87f108875517cd354429cdff622"
+      ],
+      "preprocessor_config.json": [
+        127,
+        "0525dd953bb9241912f7147666f0d535165d5d4f"
+      ],
+      "speech_tokenizer/config.json": [
+        2336,
+        "06cc8dc4c5ec8a1929086b71b98c313020d9268b"
+      ],
+      "speech_tokenizer/configuration.json": [
+        76,
+        "ab58e2eaf53cd14a1a2a7527d9261ceea93a24cd"
+      ],
+      "speech_tokenizer/model.safetensors": [
+        682293092,
+        "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"
+      ],
+      "speech_tokenizer/preprocessor_config.json": [
+        234,
+        "ba40914f4f49ab98a8ca545d4892ef7291a39592"
+      ],
+      "tokenizer_config.json": [
+        7344,
+        "6ff9fd60cc623bb54bbd603cbd418c97a11528d7"
+      ],
+      "vocab.json": [
+        2776833,
+        "4783fe10ac3adce15ac8f358ef5462739852c569"
+      ]
+    }
+  },
+  "whisper": {
+    "repo": "openai/whisper-large-v3",
+    "revision": "06f233fe06e710322aca913c1bc4249a0d71fce1",
+    "files": {
+      "added_tokens.json": [
+        34648,
+        "1b33526d33aaa60d79f78ae8651dae50b730185a"
+      ],
+      "config.json": [
+        1272,
+        "14c6c8cf48b64ebb1cb8b637e2b0fab3a9774972"
+      ],
+      "generation_config.json": [
+        3903,
+        "f3294dfe3654ac4e362570867369ec48104af59f"
+      ],
+      "merges.txt": [
+        493869,
+        "6038932a2a1f09a66991b1c2adae0d14066fa29e"
+      ],
+      "model.safetensors": [
+        3087130976,
+        "a8e94b85976e5864ba3e9525c7e6c83b2a1eca42d4b797a0c7c24d778e40fd95"
+      ],
+      "model.safetensors.index.fp32.json": [
+        117893,
+        "86031debbf168a1fc779d34876f4f098015e199c"
+      ],
+      "normalizer.json": [
+        52666,
+        "dd6ae819ad738ac1a546e9f9282ef325c33b9ea0"
+      ],
+      "preprocessor_config.json": [
+        340,
+        "931c77a740890c46365c7ae0c9d350ba3cca908f"
+      ],
+      "pytorch_model.bin.index.fp32.json": [
+        117957,
+        "af5d0b9220a56eff9caa873e4b9d2c9006177ac4"
+      ],
+      "special_tokens_map.json": [
+        2072,
+        "3c18e97162d572f2b1d62e7e1c7b805f1be11dbe"
+      ],
+      "tokenizer.json": [
+        2480617,
+        "3a5e2ba63acdcac9a19ba56cf9bd27f185bfff61"
+      ],
+      "tokenizer_config.json": [
+        282843,
+        "06ffdc8308eae6bb7bd1fdd81e94b0a881a539ab"
+      ],
+      "vocab.json": [
+        1036558,
+        "0f3456460629e21d559c6daa23ab6ce3644e8271"
+      ]
+    }
+  },
+  "gemma": {
+    "repo": "google/gemma-4-12B-it-qat-q4_0-gguf",
+    "revision": "29d097773436b69ff9feafd636ab4cf873786537",
+    "files": {
+      "gemma-4-12b-it-qat-q4_0.gguf": [
+        6975879296,
+        "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b"
+      ]
+    }
+  }
+}

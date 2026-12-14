@@ -143,3 +143,20 @@ def test_the_recording_is_sped_up_once_and_1_5_times_at_most():
     got = layout.speedups(items, [5.0] * 40)                     # 1.25 times too long: sped up as much as it takes
     assert all(1.0 < k <= 1.3 for k in got[5:-1])
     assert got[0] > 1.2                 # from the first phrase on: allowed 2 s first, the voice stayed 2 s late throughout
+
+
+def test_split_uneven_gpu_batch_only_when_it_saves_padding():
+    assert layout.batches([1, 6, 1, 6, 1, 6, 1, 6], 8, split=True) == [[0, 2, 4, 6], [1, 3, 5, 7]]
+    assert layout.batches([1]*8, 8, split=True) == [list(range(8))]
+    assert layout.batches([.2]*4 + [.9]*4, 8, split=True) == [list(range(8))]
+
+
+def test_piece_retiming_is_identical_to_full_timeline():
+    import random
+    rng = random.Random(55)
+    items = [{"start": i*2, "end": i*2 + rng.choice([1.0, 1.9, 2.05])} for i in range(110)]
+    lengths = [rng.choice([0, 1, 2, 4, 10]) for _ in items]
+    full = layout.speedups(items, lengths)
+    for start in range(len(items)):
+        for end in (start+1, min(start+9, len(items)), len(items)):
+            assert layout.piece_speedups(items, lengths, start, end) == full[start:end]

@@ -21,7 +21,7 @@ async function articleURL(context, slug, title = heading, body = prose) {
 }
 
 async function openArticle(t, {seconds = 30, title = heading, body = prose} = {}) {
-  const {api, context, base} = await launchVoiceOn(t);
+  const {api, context, base} = await launchVoiceOn(t, {product: 'page-reader'});
   api.audio = sampleWav(seconds);
   const page = await context.newPage();
   await page.goto(await articleURL(context, 'first', title, body));

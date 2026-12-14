@@ -72,7 +72,7 @@
       border-radius: 50%; background: #f1f1f1; box-shadow: 0 1px 3px rgba(0,0,0,.5); transition: transform .15s, background .15s; }
     #voiceon-panel [aria-checked="true"] .switch { background: rgba(245,158,11,.55); }
     #voiceon-panel [aria-checked="true"] .switch::after { transform: translateX(20px); background: ${ACCENT}; }
-    #voiceon-panel .status { padding: 0 14px 6px 52px; color: #aaa; font: 400 12px/16px Roboto, Arial, sans-serif; }
+    #voiceon-panel .status { overflow-wrap: anywhere; padding: 0 14px 6px 52px; color: #aaa; font: 400 12px/16px Roboto, Arial, sans-serif; }
     #voiceon-panel .status.err { color: #fca5a5; }
     #voiceon-panel .status .retry { display: block; color: #fff; padding: 4px 0; text-decoration: underline; }
     #voiceon-panel .retry:focus-visible { outline: 2px solid rgba(255,255,255,.6); }
@@ -250,16 +250,24 @@
 
   // ---- the panel at the player button: like the player's settings menu ---------------------------------
   const videoId = () => ytVideoId(location);                // 0.26: also /shorts/<id>
-  const dubLang = () => (['ru', 'en', 'zh'].includes(state.dubLang) ? state.dubLang : 'ru');
+  const dubLang = () => (M.supportsTarget(state.dubLang) ? state.dubLang : M.defaultTarget);
   const sourceNow = () => (state.dubSource?.video === videoId() ? state.dubSource.source : '');
   function voiceList() {
     const lang = dubLang();
-    const got = (state.serverVoices?.[lang] || []).filter((v) => v.startsWith('omnivoice:'));
+    const got = (state.serverVoices?.[lang] || []).filter((v) => M.isVoice(v, lang));
     return got.length ? got : M.PRESETS;
   }
-  // the person's voice, else the one the dub on screen is made in (0.19.2: a dub made before, in any voice), else the first
-  const voiceNow = () => (state.voices?.[dubLang()]?.startsWith('omnivoice:') ? state.voices[dubLang()]
-    : state.prep?.voice?.startsWith('omnivoice:') ? state.prep.voice : voiceList()[0]);
+  function voiceNow() {
+    const lang = dubLang(), available = voiceList();
+    const selected = state.voices?.[lang];
+    if (available.includes(selected)) return selected;
+    if (lang === 'uk' && selected?.startsWith('qwen-uk:')) {
+      const fallback = selected.replace('qwen-uk:', 'omnivoice:');
+      if (available.includes(fallback)) return fallback;
+    }
+    if (state.prep?.lang === lang && available.includes(state.prep.voice)) return state.prep.voice;
+    return available[0];
+  }
 
   function openPanel() {
     hideTip();
@@ -294,6 +302,7 @@
     drawPanel(true);
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', escapeOutside, true);
+    send({ type: 'dub-voices' }).then(s => { if (panel && s) render(s); });
     if (tracks.video !== videoId())
       send({ type: 'dub-tracks' }).then((r) => { if (r) { tracks = r; if (panel && page !== 'voice') drawPanel(); } });
   }
@@ -342,14 +351,14 @@
     }
     if (v === 'playing' || v === 'paused') {
       const p = s.prep || {};
+      const source = s.captions ? esc(t('captionOrigin', { source: s.captions })) : '';
       if (p.state && p.state !== 'ready' && p.edges?.length) {   // watched while the rest is made (version 6)
         const all = p.edges.at(-1) || 0, done = voicedSeconds(p);
         const frac = all ? Math.min(1, done / all) : 0;
         const what = t('voicedProgress', { done: clock(done), total: clock(all) });
-        return `<div class="status">${esc(what)}<div class="progress"><i style="width:${(frac * 100).toFixed(1)}%"></i></div></div>`;
+        return `<div class="status">${source ? source + '<br>' : ''}${esc(what)}<div class="progress"><i style="width:${(frac * 100).toFixed(1)}%"></i></div></div>`;
       }
-      const c = s.captions ? t('captionOrigin', { source: s.captions }) : '';
-      return c ? `<div class="status">${esc(c)}</div>` : '';
+      return source ? '<div class="status">' + source + '</div>' : '';
     }
     return '';
   }
@@ -395,14 +404,14 @@
     let html;
     if (page === 'lang') html = list(t('translateTo'), M.LANGS, dubLang());
     else if (page === 'source') html = list(t('subtitleSource'), M.sourceOptions(tracks.tracks), sourceNow());
-    else if (page === 'voice') html = list(t('voice'), voiceList().map((v) => ({ value: v, label: M.voiceName(v) })), voiceNow());
+    else if (page === 'voice') html = list(t('voice'), voiceList().map((v) => ({ value: v, label: M.voiceName(v, dubLang()) })), voiceNow());
     else if (page === 'subtitles') html = heading(t('subtitles')) +
       choose('source', t('subtitleSource'), M.sourceLabel(sourceNow(), tracks.tracks)) +
       `<button class="row" type="button" data-act="copy">${svg('copy')}<span class="label">${t('copyCaptions')}</span></button>` +
       (copied?.video === videoId() ? `<div class="copied" role="status">${esc(copyStatus(copied))}</div>` : '');
     else html = `<button class="row" type="button" role="switch" data-act="switch" aria-checked="${on}">${svg('voice')}` +
         `<span class="label">${t('voiceover')}</span><span class="switch"></span></button>${statusLine(s)}<div class="sep"></div>` +
-        choose('lang', t('translateTo'), langLabel) + choose('voice', t('voice'), M.voiceName(voiceNow())) +
+        choose('lang', t('translateTo'), langLabel) + choose('voice', t('voice'), M.voiceName(voiceNow(), dubLang())) +
         `<div class="subtitle-row"><button class="row" type="button" role="switch" data-act="subs" aria-checked="${s.subs !== false}">${svg('captions')}` +
         `<span class="label">${t('translatedCaptions')}</span><span class="switch"></span></button>` +
         `<button class="row more" type="button" data-page="subtitles" aria-label="${t('captionSettings')}" title="${t('captionSettings')}">${svg('chev', '')}</button></div>` +
@@ -481,7 +490,7 @@
   function onPanelChange(e) { if (e.target.type === 'range') send({ type: 'dub-set', [e.target.dataset.set]: +e.target.value }).then((s) => s && render(s)); }
 
   // ---- state -----------------------------------------------------------------------------------------
-  // off | preparing (no piece yet) | waiting (held for its 3 minutes) | playing | paused | error (server down, dub off)
+  // off | preparing (no piece yet) | waiting (held for the audio reserve) | playing | paused | error (server down, dub off)
   function view(s) {
     if (!s?.on) return s?.server === 'down' ? 'error' : 'idle';
     if (s.status === 'waiting') return s.prep?.edges?.length ? 'waiting' : 'preparing';
@@ -495,7 +504,7 @@
     const failure = voiceFailureMessage(s);
     if (failure) return tip('menuTitle', failure);
     switch (view(s)) {
-      case 'idle': return tip('menuTitle', t('cloudTip', { language: VoiceOnUI.languageName(s.dubLang || 'ru') }));
+      case 'idle': return tip('menuTitle', t('cloudTip', { language: VoiceOnUI.languageName(dubLang()) }));
       case 'error': return tip('serverOfflineTitle', t('startFromPopup'));
       case 'preparing': return tip('preparingDub', s.note || t('autoResume'));
       case 'waiting': return tip('waitingDub', s.note || buffered(s));

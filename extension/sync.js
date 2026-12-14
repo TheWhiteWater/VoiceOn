@@ -27,12 +27,16 @@ function pieceAt(edges, t) {
 }
 globalThis.pieceAt = pieceAt;
 
-// Version 7 (docs/spec/video-dub.md): while the dub is on the video plays only with START_AHEAD seconds voiced in one
-// stretch from the playhead (or up to the end of speech, if less is left); after the speech there is nothing to wait
-// for. ahead: seconds voiced from t in one stretch; need: what is wanted; ok: it may play; here: the piece under t is
-// voiced (while playing the video stops only where it is not).
+// A missing measurement (including older servers) keeps the conservative 180 s gate.
+// Budget two typical synthesis calls plus a margin. At >1x keep at least a minute.
+// A machine unable to sustain playback needs the full reserve.
 const START_AHEAD = 180;
-function dubGate({ edges = [], ready = [], t = 0, final = false }) {
+function startAhead(cost, rate) {
+  if (!Number.isFinite(cost) || cost <= 0 || !Number.isFinite(rate) || rate <= 0 ||
+      cost * rate >= 0.8) return START_AHEAD;
+  return Math.min(START_AHEAD, Math.max(rate > 1 ? 60 : 15, Math.ceil((6 + cost * 60) * rate)));
+}
+function dubGate({ edges = [], ready = [], t = 0, final = false, cost, rate = 1 }) {
   if (edges.length < 2) return { ok: !!final, here: !!final, ahead: 0, need: final ? 0 : START_AHEAD };
   const end = edges.at(-1);
   if (final || t >= end) return { ok: true, here: true, ahead: Math.max(0, end - t), need: Math.max(0, end - t) };
@@ -40,7 +44,7 @@ function dubGate({ edges = [], ready = [], t = 0, final = false }) {
   let k = pieceAt(edges, Math.max(0, t)), reach = t;
   const here = have.has(k);
   while (k >= 0 && k + 1 < edges.length && have.has(k)) { reach = edges[k + 1]; k++; }
-  const ahead = Math.max(0, reach - t), need = Math.min(START_AHEAD, end - t);
+  const ahead = Math.max(0, reach - t), need = Math.min(startAhead(cost, rate), end - t);
   return { ok: ahead >= need - 1e-6, here, ahead, need };
 }
 globalThis.dubGate = dubGate;

@@ -77,6 +77,30 @@ class Track:
         self.holds = {}                   # piece -> seconds the video waits at its end for the voice (0.17)
         self.write_hold = write_hold
 
+    def split_missing(self, i, missing):
+        """Give adjacent missing phrases their own interval for the original audio.
+
+        Only the current, unpublished piece and the unrendered suffix may move.
+        No earlier URL, boundary or audio changes during streaming.
+        """
+        a, b = self.segs[i]
+        cuts = [k for k in range(a + 1, b) if (k in missing) != (k - 1 in missing)]
+        if not cuts:
+            return
+        if any(k >= i for k in self.voiced):
+            raise ValueError("cannot split published audio")
+        # Keep millisecond boundaries strictly increasing even for equal caption times.
+        lo, hi = round(self.edges[i] * 1000), round(self.edges[i + 1] * 1000)
+        if hi - lo <= len(cuts):
+            raise ValueError("caption times cannot be represented at millisecond precision")
+        boundaries = []
+        for j, k in enumerate(cuts):
+            lo = max(lo + 1, min(round(self.starts[k] * 1000), hi - len(cuts) + j))
+            boundaries.append(lo / 1000)
+        self.segs[i:i + 1] = list(zip([a] + cuts, cuts + [b]))
+        self.edges[i + 1:i + 1] = boundaries
+        self.count = len(self.segs)
+
     def boundary(self, g, a):
         """The phrase a piece ends before, near the mark g (seconds): of those starting from BEFORE to AFTER around it
         after the end of a sentence, the one with the longest silence before it (ties: the nearest to g); none there:
@@ -209,6 +233,21 @@ class WholeTrack(Track):
         super().__init__(*args, **kwargs)
         self.clips = [None] * len(self.starts)
         self.free = None                  # where the voice placed so far ends
+
+    def append_sentences(self, items, end):
+        """Extend at a verified translation boundary. Published indices never move."""
+        offset = len(self.starts)
+        origin = self.edges[-1] if offset else 0.
+        part = Track([x["start"] - origin for x in items], [x["end"] - origin for x in items],
+                     self.sr, piece=self.piece)
+        self.starts.extend(x["start"] for x in items)
+        self.ends.extend(x["end"] for x in items)
+        self.sentence_ends.extend([True] * len(items))
+        self.placed.extend([None] * len(items))
+        self.clips.extend([None] * len(items))
+        self.segs.extend((a + offset, b + offset) for a, b in part.segs)
+        self.edges = self.edges[:self.count + 1] + [origin + e for e in part.edges[1:-1]] + [end]
+        self.count = len(self.segs)
 
     def next(self, pos):
         return next((i for i in range(self.count) if i not in self.voiced), None)

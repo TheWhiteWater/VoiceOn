@@ -6,10 +6,11 @@ import re
 import threading
 import time
 
+import configfile
 import dubcache
 import phrases
 import translate
-from . import render, speech
+from . import chatgpt, render, speech
 from .http import BaseModel, HTTPException, Response
 
 log = logging.getLogger("voiceon")
@@ -26,7 +27,7 @@ class PrepareDub(BaseModel):
     lang: str = "ru"               # language to hear
     source: str = ""               # caption track to take (default: `lang` if the video has it, else the original)
     voice: str = ""                # "" = the person chose none: a dub made before in any voice, else the first preset
-    translator: str = ""           # "" = the setting; api (translate.py) | agent (an MCP client, /dub/lines + /dub/translate)
+    translator: str = ""           # "" = the setting; api (translate.py) | chrome (browser) | agent (an MCP client, /dub/lines + /dub/translate)
     captions: dict = {}            # taken in the YouTube page by the extension: {language, auto, segments, draft?}
     check: bool = False            # only say whether this dub is made or being made ("new": the captions are wanted)
     pos: float = 0.0               # where the viewer is (seconds): voiced from there first (version 6)
@@ -58,12 +59,27 @@ def dub_runner():
 def dub_prepare(req: PrepareDub):
     if not re.fullmatch(r"[\w-]{6,20}", req.video):
         raise HTTPException(400, "bad video id")
-    mode = req.translator or ("agent" if translate.settings()["kind"] == "agent" else "api")
-    lang = req.lang if req.lang in ("ru", "en", "zh") else "ru"
+    kind = req.translator or translate.settings()["kind"]
+    mode = kind if kind in ("agent", "chrome") else "api"
+    lang = req.lang if req.lang in speech.OMNI_LANGS else "ru"
     # 0.19.2: an extension put in again forgot the person's voice; the dub made before is taken, not made again
-    voice = req.voice or dubcache.made_voice(render.DUBS, req.video, lang) or speech.OMNI + speech.OMNI_PRESETS[0]
-    job = render.DubJob(req.video, lang, req.source, voice, "agent" if mode == "agent" else "api",
-                        phrases.from_page(req.captions) if req.captions else None, retry=req.retry)
+    previous = dubcache.made_voice(render.DUBS, req.video, lang) if not req.voice and lang != "uk" else None
+    voice = speech.dub_voice(lang, req.voice, previous)
+    flags = configfile.youtube(translate.CONFIG)
+    store = chatgpt.store_origin(getattr(req, "_origin", ""))
+    source = req.source if store or flags["youtube_captions"] else "whisper"
+    if store and source == "whisper":
+        raise HTTPException(422, "YouTube captions required")
+    draft = flags["youtube_translate"] and source != "whisper" and mode != "chrome"
+    page = phrases.from_page(req.captions) if source != "whisper" and req.captions else None
+    if store and not req.check and not page:
+        raise HTTPException(422, "YouTube captions required")
+    if page and not draft:
+        page.pop("draft", None)
+    job = render.DubJob(req.video, lang, source, voice, mode, page, retry=req.retry, youtube_translate=draft)
+    job.personal = chatgpt.trusted(getattr(req, "_origin", ""))
+    if not job.personal and mode == "api" and translate.settings()["kind"] == "chatgpt":
+        raise HTTPException(403, "Open the registered VoiceOn extension to use ChatGPT")
     job.pos = max(0.0, req.pos)
     with dub_wake:
         known = dub_jobs.get(job.key)
@@ -72,12 +88,16 @@ def dub_prepare(req: PrepareDub):
             dubcache.touch(known.dir)
             if known.state == "stopped":
                 speech.require_dub_voice(voice)
+                known.personal = job.personal
                 prepare_again(known)
             return known.status()
         if job.state not in ("ready", "partial"):
             speech.require_dub_voice(voice)
             if req.check:                         # not made yet: the extension takes the captions first
-                return {"job": job.key, "state": "new"}
+                return {"job": job.key, "state": "new",
+                        **({"youtube_captions": False} if source == "whisper" else {}),
+                        **({"youtube_translate": False} if not draft else {}),
+                        **({"translator": mode} if mode == "chrome" else {})}
         dub_jobs[job.key] = job
         if job.state not in ("ready", "partial"):
             dub_queue.append(job); dub_wake.notify()
@@ -182,14 +202,14 @@ def dub_file(job, name, ctype):
     return Response((j.dir / name).read_bytes(), ctype, {"Cache-Control": "no-store"})
 
 
-def dub_lines(job: str = "", start: str = "0", count: str = "25"):
+def dub_lines(job: str = "", start: str = "0", count: str = "all"):
     """Lines waiting for the agent's translation: [{i, start, text, max}] (max: characters that fit on screen)."""
     j = dub_jobs.get(job)
     if not j:
         raise HTTPException(404, "unknown job")
     if j.state != "awaiting_translation":
         return {"job": job, "state": j.state, "lines": [], "total": len(j.lines)}
-    a, n = max(0, int(start)), max(1, min(100, int(count)))
+    a, n = max(0, int(start)), len(j.lines) if count == "all" else max(1, min(100, int(count)))
     return {"job": job, "state": j.state, "total": len(j.lines), "lines": j.lines[a:a + n],
             "received": sum(t is not None for t in j.agent)}
 
@@ -199,6 +219,13 @@ def dub_translate(req: AgentTranslation):
     if not j or j.state != "awaiting_translation":
         raise HTTPException(409, "this job is not waiting for a translation")
     j.seen = time.time()                       # 0.28: the agent working on it is someone asking
+    if j.translator == "chrome":
+        # Chrome consumes contiguous batches. Reject an incomplete/misordered reply atomically.
+        first = next((i for i, t in enumerate(j.agent) if t is None), len(j.agent))
+        if (j.cancelled or not isinstance(req.lines, list) or not req.lines or first + len(req.lines) > len(j.agent)
+                or any(not isinstance(x, dict) or x.get("i") != i or not isinstance(x.get("t"), str)
+                       or not x["t"].strip() for i, x in enumerate(req.lines, first))):
+            raise HTTPException(409, "invalid or stale Chrome translation batch")
     bad, over = [], []
     for x in req.lines:
         try:

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoiceOn · ChatGPT</title><link rel="stylesheet" href="chatgpt.css"></head>
+<body><main>
+<header><img src="icons/icon48.png" alt="" width="30" height="30"> VoiceOn <span>ChatGPT</span></header>
+<h1>Translate with ChatGPT</h1>
+<p>VoiceOn sends caption text or a local Whisper transcript to OpenAI when translation is needed. Audio and video stay on this device. Requests use your ChatGPT plan or available credits.</p>
+<section>
+<h2>Connection</h2>
+<div id="status" role="status">Checking the local server…</div>
+<div class="row"><button id="login" hidden>Continue with ChatGPT</button>
+<button id="logout" class="secondary" hidden>Disconnect</button>
+<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage ↗</a></div>
+</section>
+<section id="options" hidden>
+<label for="model">Model</label>
+<select id="model"></select>
+<blockquote>The train leaves from platform seven.</blockquote>
+<button id="test" class="secondary">Test Ukrainian translation</button>
+<p id="result" role="status"></p>
+<label class="consent"><input type="checkbox" id="consent">Allow VoiceOn to use my ChatGPT plan for video translations, including automatic processing in the background when voice-over is on.</label>
+<button id="activate" disabled>Use for voice-over</button>
+</section>
+<p role="alert" id="error"></p>
+<p class="fine">Signing in does not change your translator. Testing sends just the example above. To test a video without YouTube’s translation, turn off auto-translation in VoiceOn settings.</p>
+</main><script src="chatgpt.js"></script></body></html>

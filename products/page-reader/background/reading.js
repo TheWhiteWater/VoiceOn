@@ -68,19 +68,8 @@ function createPageReader({ prefs, service, publish, platform }) {
     return true;
   }
 
-  // A YouTube video page: reading the page is not offered there, the video has its own button (version 7).
-  async function isVideoPage(tabId) {
-    try {
-      const [r] = await chrome.scripting.executeScript({ target: { tabId },
-        func: () => /(^|\.)youtube\.com$/.test(location.hostname) && !!document.querySelector('video')
-          && !!(new URLSearchParams(location.search).get('v') || /\/(shorts|embed)\//.test(location.pathname)) });
-      return !!r?.result;
-    } catch { return false; }
-  }
-
   async function start(tabId) {
     const request = ++readRequest;
-    if (await isVideoPage(tabId)) return;
     if (!await begin(tabId, 'page', request)) return;
     let res;
     try { res = await extract(tabId); }
@@ -252,7 +241,7 @@ function createPageReader({ prefs, service, publish, platform }) {
     if (save) publish();
   }
 
-  // The toggle shortcut and the popup's button: pause or go on with the reading; else read this page (not a YouTube video).
+  // The toggle shortcut and the popup's button: pause or go on with the reading; otherwise read the current page.
   async function toggle(tabId) {
     if (reading.status === 'playing' || reading.status === 'loading') return pause();
     if (reading.status === 'paused') return resume();

@@ -127,3 +127,40 @@ def test_own_groq_endpoint_does_not_use_station_credentials(monkeypatch):
 
     monkeypatch.setattr(translate.urllib.request, "urlopen", own_provider)
     assert translate.complete("test caption") == "ok"
+
+
+def test_fast_voice_does_not_change_provider_or_accept_truthy_strings():
+    save_provider("https://provider.example/v1", key="provider-key")
+    assert server.get_config()["fast_dub"] is False
+    before = translate.settings()
+    server.set_config(server.Config({"fast_dub": True}))
+    assert translate.settings() == before
+    with pytest.raises(server.HTTPException) as error:
+        server.set_config(server.Config({"fast_dub": "false"}))
+    assert error.value.status_code == 422
+    assert server.set_config(server.Config({"dub_cache_gb": 10}))["fast_dub"] is True
+
+
+def test_trial_setting_migrates_old_fast_mode_and_rejects_unsupported_steps():
+    translate.CONFIG.write_text('{"fast_dub":true}')
+    assert server.get_config()["dub_steps"] == 16
+    server.set_config(server.Config({"dub_steps": 8}))
+    for invalid in ("8", 8.0, True, 0, 12, -8):
+        with pytest.raises(server.HTTPException) as error:
+            server.set_config(server.Config({"dub_steps": invalid}))
+        assert error.value.status_code == 422 and server.get_config()["dub_steps"] == 8
+    assert server.set_config(server.Config({"fast_dub": False}))["dub_steps"] == 32
+
+
+def test_youtube_switches_are_independent_and_do_not_replace_local_credentials():
+    url = "http://127.0.0.1:9000/v1"
+    server.set_config(server.Config({"translator": {"kind":"local","base_url":url,"api_key":"test-only"}}))
+    server.set_config(server.Config({"youtube_translate":False}))
+    config = server.set_config(server.Config({"dub_steps":16}))
+    assert config["youtube_captions"] and not config["youtube_translate"]
+    assert config["translator"]["has_key"] and "test-only" not in repr(config)
+    assert translate.settings()["api_key"] == "test-only"
+    with pytest.raises(server.HTTPException):
+        server.set_config(server.Config({"youtube_captions":"false"}))
+    server.set_config(server.Config({"translator":{"kind":"local","base_url":"http://127.0.0.1:9001/v1"}}))
+    assert not server.get_config()["translator"]["has_key"]

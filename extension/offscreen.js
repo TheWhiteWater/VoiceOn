@@ -1,9 +1,4 @@
-// VoiceOn player: two <audio> elements, one for reading pages, one for the dub of a video (version 7: the two tools
-// never stop each other). Lives in an offscreen document so the sound
-// keeps going when the popup closes and the service worker sleeps. Fetches each paragraph's WAV from the
-// local server (long-poll: the server answers when the paragraph is synthesised) and keeps a few ahead.
-const audio = new Audio();       // reading
-audio.preservesPitch = true;
+// VoiceOn keeps its synchronized voice track in an offscreen document.
 const dubAudio = new Audio();    // the dub track
 dubAudio.preservesPitch = true;
 // 0.17 («Стыки»): the voice past the end of a piece, played while the video waits there. The player switches by
@@ -97,68 +92,6 @@ holdAudio.onerror = seamEnd;
 dubAudio.addEventListener('timeupdate', watchSeam);
 dubAudio.addEventListener('playing', watchSeam);
 function holdStop() { seamK = -1; seamSync = null; clearTimeout(tellTimer); holdAudio.pause(); holdAudio.removeAttribute('src'); holdAudio.load(); }   // a jump or the person's play
-const blobs = new Map();          // url -> Promise<blob URL>
-const order = [];                 // urls in fetch order, oldest first, for eviction
-let token = 0;                    // which 'play' command is current
-let audioPlayId = null;
-let lastProgress = 0;
-
-const tell = (msg) => chrome.runtime.sendMessage({ to: 'bg', ...msg }).catch(() => {});
-// errors of the player go to the error log (area player)
-addEventListener('error', (e) => tell({ type: 'log', area: 'player', message: e.error?.stack || e.message }));
-addEventListener('unhandledrejection', (e) => tell({ type: 'log', area: 'player', message: e.reason?.stack || String(e.reason) }));
-
-function fetchBlob(url) {
-  if (!blobs.has(url)) {
-    const p = fetch(url).then(async (r) => {
-      if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
-      return URL.createObjectURL(await r.blob());
-    }).catch((e) => { blobs.delete(url); throw e; });
-    blobs.set(url, p); order.push(url);
-    while (order.length > 8) { const old = order.shift(); blobs.get(old)?.then(URL.revokeObjectURL).catch(() => {}); blobs.delete(old); }
-  }
-  return blobs.get(url);
-}
-
-// fit (video dubbing): seconds the phrase may take; it is sped up to fit, but never past rate * maxFactor
-async function play({ url, playId, prefetch = [], rate = 1, volume = 1, seek = 0, fit = 0, maxFactor = 1.6 }) {
-  const my = ++token;
-  audioPlayId = null;
-  audio.pause();
-  try {
-    const src = await fetchBlob(url);
-    if (my !== token) return;
-    audioPlayId = playId;
-    audio.src = src; audio.volume = volume;
-    if (fit || seek) {
-      if (audio.readyState < 1) await new Promise((ok) => {
-        const ready = () => { audio.removeEventListener('loadedmetadata', ready); audio.removeEventListener('error', ready); ok(); };
-        audio.addEventListener('loadedmetadata', ready);
-        audio.addEventListener('error', ready);
-      });
-      if (my !== token) return;
-      if (fit) rate = Math.min(rate * maxFactor, Math.max(rate, audio.duration / fit));
-    }
-    audio.playbackRate = rate;
-    if (seek && Number.isFinite(audio.duration)) audio.currentTime = Math.min(seek, Math.max(0, audio.duration - 0.01));
-    await audio.play();
-    if (my !== token) return;
-    tell({ type: 'player-playing', playId, rate, duration: audio.duration, fit });
-    for (const u of prefetch) { try { await fetchBlob(u); } catch {} }   // in order, so the server keeps the queue order
-  } catch (e) {
-    if (my === token) tell({ type: 'player-error', playId, message: e.message || String(e), status: e.status || 0 });
-  }
-}
-
-audio.addEventListener('ended', () => tell({ type: 'player-ended', playId: audioPlayId }));
-audio.addEventListener('timeupdate', () => {
-  const now = Date.now();
-  if (now - lastProgress < 400) return;
-  lastProgress = now;
-  tell({ type: 'player-progress', playId: audioPlayId, t: audio.currentTime, d: audio.duration || 0 });
-});
-audio.addEventListener('error', () => tell({ type: 'player-error', playId: audioPlayId, message: 'audio element error', status: 0 }));
-
 // Video dubbing: one track as long as the video, kept at the video's position (docs/spec/video-dub.md, v2). Since
 // version 5 it comes in pieces while the rest is still voiced: each piece (FLAC in fragmented MP4) is appended to
 // one MediaSource at its place on the timeline, so the <audio> plays it as one continuous track.
@@ -328,14 +261,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     case 'track-more': trackMore(msg); reply(true); break;
     case 'track-whole': trackWhole(msg).then(() => reply(true), (e) => reply({ error: e.message })); return true;
     case 'track-sync': trackSync(msg); reply(true); break;
-    case 'play': play(msg); reply(true); break;
-    case 'pause': audio.pause(); reply({ t: audio.currentTime }); break;
-    case 'resume': audio.play().then(() => reply(true), (e) => reply({ error: e.message })); return true;
-    case 'set':
-      if (msg.rate != null) audio.playbackRate = msg.rate;
-      if (msg.volume != null) audio.volume = msg.volume;
-      reply(true); break;
-    case 'stop': token++; audioPlayId = null; audio.pause(); audio.removeAttribute('src'); audio.load(); reply(true); break;
     case 'hold-stop': holdStop(); reply(true); break;
     case 'track-stop': stopTrack(); reply(true); break;
     case 'track-set': if (msg.volume != null) setTrackVolume(msg.volume); reply(true); break;

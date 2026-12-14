@@ -14,7 +14,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
 
   // What the popup shows about the dub: a line, no controls (the dub is driven from the player).
   const dubSummary = () => ({ on: activeDub.on, status: activeDub.status, tabId: activeDub.tabId, title: activeDub.title, note: format(activeDub.note), ahead: activeDub.ahead,
-    need: activeDub.need, stage: activeDub.prep?.state || '', edges: activeDub.prep?.edges?.length ? activeDub.prep.edges.at(-1) : 0,
+    captions: captionLabel(activeDub.captions), need: activeDub.need, stage: activeDub.prep?.state || '', edges: activeDub.prep?.edges?.length ? activeDub.prep.edges.at(-1) : 0,
     voiced: voicedSeconds(activeDub.prep), ...voiceResult(activeDub.prep) });
   const voiceResult = (p) => ({ voiceFailure: p?.voice_failure || '', voiceUnavailable: !!p?.voice_unavailable,
     done: p?.done || 0, total: p?.total || 0 });
@@ -33,7 +33,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
       volume: prefs.dubVolume, duck: prefs.duck };
   };
 
-  // While the dub is on, VoiceOn holds the video: it plays only with 3 minutes voiced from the playhead (dubGate,
+  // While the dub is on, VoiceOn holds the video: it plays with an adaptive reserve from the playhead (dubGate,
   // sync.js; dub.js applies it in the page, at once on every play, seek and step). The server voices from the playhead
   // on and the rest in the background. Nothing but the switch turns the dub off: a server away, a failed job or a piece
   // that does not load are waited for and tried again, with a note on the player.
@@ -148,10 +148,10 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   // not made yet (YouTube gives them to its own player only; docs/spec/video-dub.md, «Субтитры со страницы»).
   async function prepareBody(dub) {
     const info = (await dubCall(dub, 'info').catch(() => null))?.value;
-    const lang = ['ru', 'en', 'zh'].includes(prefs.dubLang) ? prefs.dubLang : 'ru';
-    const voice = prefs.dubVoices?.[lang]?.startsWith('omnivoice:') ? prefs.dubVoices[lang] : undefined;
+    const lang = VoiceOnMenu.supportsTarget(prefs.dubLang) ? prefs.dubLang : VoiceOnMenu.defaultTarget;
+    const voice = VoiceOnMenu.isVoice(prefs.dubVoices?.[lang], lang) ? prefs.dubVoices[lang] : undefined;
     const source = prefs.dubSource?.video === dub.video ? prefs.dubSource.source : '';
-    return { video: dub.video, lang, ...(source ? { source } : {}), ...(voice ? { voice } : {}),
+    return { video: dub.video, lang, ...(source && !(VoiceOnUI.storeVideo && source === 'whisper') ? { source } : {}), ...(voice ? { voice } : {}),
       ...(dub.retry ? { retry: true } : {}), pos: info?.at || 0 };
   }
 
@@ -178,10 +178,16 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
           if (!acceptPrepared(dub, d)) return null;
           if (!d.detail && d.state === 'new') {
             setNote(STAGE_NOTE.captions);
-            const captions = body.source === 'whisper' ? null : await captionsOf(dub.tabId,
-              { lang: body.lang, source: body.source || '' }, { documentId: dub.documentId });
+            const captions = (!VoiceOnUI.storeVideo && d.youtube_captions === false) || body.source === 'whisper' ? null : await captionsOf(dub.tabId,
+              { lang: body.lang, source: body.source || '', ...(d.youtube_translate === false || d.translator === 'chrome' ? { draft: false } : {}) }, { documentId: dub.documentId });
             if (!live(epoch)) return null;
-            dub.prepBody = captions ? { ...body, captions } : body;
+            if (VoiceOnUI.storeVideo && !captions?.segments?.length) {
+              dub.prep = { state: 'error', done: 0, total: 0 };
+              setNote(msg('noCaptions'));
+              return null;
+            }
+            dub.prepBody = { ...body, ...(captions ? { captions } : {}),
+              ...(d.translator === 'chrome' ? { translator: 'chrome' } : {}) };
             d = await prepare(dub.prepBody);
             if (!acceptPrepared(dub, d)) return null;
           } else dub.prepBody = body;
@@ -206,6 +212,47 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
     }
   }
 
+  // One batch in flight. The server owns the cursor so a restarted worker resumes at the right phrase.
+  async function chromeBatch(epoch, { job, translation }) {
+    const { source, target, received, lines: total } = translation;
+    if (received >= total) { await sleep(100); return; }
+    const current = () => live(epoch) && activeDub.job === job;
+    let error = 'chromeFailed';
+    try {
+      const r = await fetch(SERVER + '/dub/lines?job=' + job + '&start=' + received + '&count=all');
+      const batch = await r.json();
+      if (!current()) return;
+      if (!r.ok || batch.state !== 'awaiting_translation' || batch.received !== received) {
+        await sleep(250);
+        return;
+      }
+      const result = await youtube.translateChrome(activeDub, source, target, batch.lines,
+        received + batch.lines.length === total);
+      if (!current()) return;
+      if (result?.wait) {
+        setNote(msg('chromeLoading'));
+        await sleep(500);
+        return;
+      }
+      if (result?.error === 'chromeUnavailable') error = result.error;
+      if (result?.lines?.length === batch.lines.length && batch.lines.length) {
+        const sent = await fetch(SERVER + '/dub/translate', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job, lines: result.lines }) });
+        if (!current()) return;
+        if (sent.ok) {
+          setNote(msg('chromeProgress', { done: received + batch.lines.length, total }));
+          return;
+        }
+        if (sent.status === 409) { await sleep(250); return; } // stale batch, read the cursor again
+      }
+    } catch { /* stop locally, never retry with another provider */ }
+    if (!current()) return;
+    cancelJob(job, activeDub.video);
+    activeDub.prep = { state: 'error', chromeFailed: true };
+    setNote(msg(error, { pair: source + ' → ' + target }));
+    return 'failed';
+  }
+
   // Follows the job on the server and gives the player and the page each new piece, until the whole dub is made. The
   // state is saved as it changes, so a worker woken after sleep picks this up again (restore). A server restarted
   // meanwhile has forgotten the job: it is asked again (the work done is in its caches).
@@ -226,6 +273,14 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
       const d = await r.json().catch(() => null);
       if (!live(epoch)) return;
       if (!d?.state) { await sleep(1000); continue; }
+      if (d.state === 'awaiting_translation' && d.translation?.provider === 'chrome') {
+        activeDub.prep = d;
+        if (activeDub.note?.key !== 'chromeLoading') {
+          setNote(msg('chromeProgress', { done: d.translation.received, total: d.translation.lines }));
+        }
+        if (await chromeBatch(epoch, d) === 'failed') return;
+        continue;
+      }
       if (d.voice_failure === 'error') {
         activeDub.prep = d;
         activeDub.status = 'waiting';
@@ -237,7 +292,33 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
         return;
       }
       if (d.state === 'error') {                                     // tried again; the pieces made are kept on disk
+        if (activeDub.track) {
+          dropTrack();
+          await dubCall(activeDub, 'setReady', [], [], false).catch(() => {});
+          if (!live(epoch)) return;
+        }
         report('dub', 'Voice-over not ready: ' + d.error);
+        if (d.chatgpt_error) {
+          const reasons = {
+            signin:'chatgptAuth', permission:'chatgptAuth', disconnected:'chatgptAuth',
+            model:'chatgptModel', limit:'chatgptLimit', rate:'chatgptRate',
+            network:'chatgptNetwork', interrupted:'chatgptNetwork', unavailable:'chatgptUnavailable',
+            incomplete:'chatgptIncomplete', invalid_script:'chatgptInvalid', length:'chatgptLength',
+            filtered:'chatgptFiltered', empty:'chatgptIncomplete'
+          };
+          activeDub.prep = d;
+          activeDub.status = 'waiting';
+          setNote(msg(reasons[d.chatgpt_reason] || 'chatgptFailed'));
+          publish();
+          return;
+        }
+        if (d.translation_error) {
+          activeDub.prep = d;
+          activeDub.status = 'waiting';
+          setNote(msg('fullTranslationFailed'));
+          publish();
+          return;
+        }
         setNote(/does not translate|not translated/.test(d.error || '') ? NOTE_NO_TRANSLATOR : NOTE_FAILED);
         await sleep(RETRY_MS);
         if (!live(epoch)) return;
@@ -245,7 +326,10 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
         continue;
       }
       if (JSON.stringify(d) !== JSON.stringify(activeDub.prep)) { activeDub.prep = d; publish(); }
-      if (d.edges?.length) await givePieces(epoch, d);
+      if (d.download) {
+        const names = {qwen:'Qwen3 Ukrainian', whisper:'Whisper large-v3', gemma:'Gemma 4 12B'};
+        setNote(msg('modelDownloading', {model:names[d.download.name], percent:d.download.percent}));
+      } else if (d.edges?.length) await givePieces(epoch, d);
       else setNote(STAGE_NOTE[d.state] || STAGE_NOTE.queued);
       if ((d.state === 'ready' || d.state === 'partial') && activeDub.track) return;
       await sleep(1000);
@@ -288,7 +372,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
     setNote('');                                                     // the page shows the voiced progress itself
     toPlayer({ type: 'track-more', edges: d.edges, ready: d.ready, final, holds: d.holds || {} }).catch(() => {});
     const skipped = new Set(d.skipped || []);
-    await dubCall(dub, 'setReady', d.edges, d.ready.filter(k => !skipped.has(k)), final).catch(() => {});
+    await dubCall(dub, 'setReady', d.edges, d.ready.filter(k => !skipped.has(k)), final, d.voice_cost ?? null).catch(() => {});
     phrasesOf(dub, job).catch(() => {});
   }
 
@@ -329,16 +413,31 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   function captionLabel(captions) {
     if (!captions || typeof captions === 'string') return captions || '';
     const name = VoiceOnUI.languageName(captions.language);
-    const route = { youtube: 'youtubeTranslation', translator: 'ownTranslation' }[captions.route];
-    return [captions.auto && name ? t('autoCaptions', { name }) : name, route && t(route)].filter(Boolean).join(' · ');
+    const source = captions.asr ? [name, 'Whisper'].filter(Boolean).join(' · ')
+      : captions.auto && name ? t('autoCaptions', { name }) : name;
+    let translation = '';
+    if (captions.route === 'youtube') translation = t(captions.failed ? 'youtubeFallback' : 'youtubeTranslation');
+    if (captions.route === 'captions') translation = t('unchangedText');
+    if (captions.route === 'translator') {
+      const providers = { chatgpt: 'ChatGPT', chrome: 'Chrome Translator', agent: t('agentTranslation'), claude: 'Claude Code',
+        groq: 'Groq', local: t('modelTranslation'), openai: t('apiTranslation') };
+      const provider = Object.hasOwn(providers, captions.provider) && providers[captions.provider];
+      const by = [provider, captions.model].filter(Boolean).join(' · ');
+      if (captions.suffix && provider) translation = t('mixedTranslation', { by });
+      else translation = provider ? t(captions.draft ? 'draftRevised' : 'translatedWith', { by }) : t('translatorUnknown');
+    }
+    return [source, translation].filter(Boolean).join(' · ');
   }
 
   async function phrasesOf(dub, job) {
     const m = await (await fetch(`${SERVER}/dub/manifest?job=${job}`)).json();
     if (!live(dub.epoch) || activeDub.job !== job) return;
     activeDub.manifest = m.phrases;
-    // 0.21: and whose translation is heard (the server's route): YouTube's own, or our translator's
-    activeDub.captions = { language: m.captions?.language, auto: m.captions?.auto, route: m.route };
+    // Cached audio can outlive the selection that made it. Use only the track's own metadata.
+    const c = m.captions || {};
+    activeDub.captions = { language: c.language, auto: c.auto, asr: !!c.asr, route: m.route || c.route,
+      provider: c.provider || m.translated_by, model: c.model, draft: !!c.youtube_draft, suffix: !!c.youtube_suffix, failed: !!c.translator_failed };
+    publish();
     await dubCall(dub, 'setPhrases', m.phrases.map((p) => ({ start: p.start, duration: p.duration, text: p.text })));
   }
 
@@ -412,6 +511,9 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
       case 'dub-left':
         await changeDub(async () => { if (owns()) await dubOff({ forget: false }); });
         return panelState();
+      case 'dub-voices':
+        await platform.checkServer();
+        return panelState();
       case 'dub-tracks': return tab == null ? null : youtube.tracks(owner);
       case 'dub-copy': {                          // 0.29: the panel copies the captions the dub would take
         if (tab == null) return null;
@@ -425,11 +527,27 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
       case 'dub-set': {                           // the panel: {lang | source | voice | duck | volume | subs}
         const active = owns();
         let remake = false;
-        if (msg.lang && msg.lang !== prefs.dubLang) { prefs.dubLang = msg.lang; chrome.storage.local.set({ dubLang: prefs.dubLang }); remake = true; }
+        if (VoiceOnMenu.supportsTarget(msg.lang) && msg.lang !== prefs.dubLang) {
+          prefs.dubLang = msg.lang;
+          if (msg.lang === 'uk' && !prefs.dubVoices.uk?.startsWith('omnivoice:') &&
+              service.serverVoices?.uk?.some(v => v.startsWith('qwen-uk:'))) {
+            void modelAction('qwen', 'download');
+          }
+          const changes = { dubLang: prefs.dubLang };
+          if (VoiceOnUI.publicVideo) {
+            changes.uiLanguage = prefs.uiLanguage = VoiceOnUI.setLanguage(msg.lang);
+            updateLanguage();
+            chrome.action.setTitle({ title: t('videoActionTitle') });
+          }
+          await chrome.storage.local.set(changes);
+          remake = true;
+        }
         if (msg.source != null) { prefs.dubSource = { video: msg.video || '', source: msg.source }; remake = true; }
         if (msg.voice) {
           const lang = msg.voiceLang || prefs.dubLang;
-          prefs.dubVoices = { ...prefs.dubVoices, [lang]: msg.voice }; chrome.storage.local.set({ dubVoices: prefs.dubVoices });
+          if (lang === 'uk' && msg.voice.startsWith('qwen-uk:')) void modelAction('qwen', 'download');
+          prefs.dubVoices = { ...prefs.dubVoices, [lang]: msg.voice };
+          await chrome.storage.local.set({ dubVoices: prefs.dubVoices, ...(lang === 'uk' ? {ukEngineChosen: true} : {}) });
           remake ||= lang === prefs.dubLang;
         }
         if (msg.duck != null) {
@@ -495,7 +613,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   }
 
   function resumePolling() {
-    if (activeDub.on && activeDub.tabId != null && activeDub.prep?.voice_failure !== 'error') {
+    if (activeDub.on && activeDub.tabId != null && !activeDub.prep?.chromeFailed && !activeDub.prep?.chatgpt_error && !activeDub.prep?.translation_error && activeDub.prep?.voice_failure !== 'error') {
       dubLoop(activeDub.epoch).catch(() => {});
     }
   }

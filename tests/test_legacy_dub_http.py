@@ -3,7 +3,7 @@ from collections import OrderedDict, deque
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import json
-from threading import current_thread, Event, Thread
+from threading import Event, Thread
 
 import numpy as np
 import pytest
@@ -80,7 +80,6 @@ def test_missing_captions_leave_the_current_page_queued(api, monkeypatch):
 
 
 def test_late_caption_translation_keeps_the_new_reading_queue(api, monkeypatch, tmp_path):
-    monkeypatch.setattr(legacy_dub, "FIRST_BATCH", 1)
     monkeypatch.setattr(captions, "TRANSLATIONS", tmp_path)
     monkeypatch.setattr(captions, "tubebridge", lambda *_: {
         "language": "en", "is_generated": False, "segments": [
@@ -88,29 +87,25 @@ def test_late_caption_translation_keeps_the_new_reading_queue(api, monkeypatch, 
         ],
     })
     entered, release = Event(), Event()
-    workers = []
-
-    def translate_lines(lines, target):
-        if lines == ["First."]:
-            return ["Первая."]
-        workers.append(current_thread())
+    result = []
+    def chat(lines, target):
+        assert lines == ["First.", "Second."]
         entered.set()
         assert release.wait(5)
-        return ["Вторая."]
+        return ["Первая.", "Вторая."]
 
-    monkeypatch.setattr(translate, "translate_lines", translate_lines)
+    monkeypatch.setattr(translate, "chat", chat)
+    worker = Thread(target=lambda: result.append(api("/dub", {"video":"abcdefghijk","session":"film","lang":"ru"})))
+    worker.start()
     try:
-        status, film = api("/dub", {"video": "abcdefghijk", "session": "film", "lang": "ru"})
-        assert status == 200 and entered.wait(5)
-        late = reading.jobs[film["phrases"][1]["id"]]
-        assert late.text is None
+        assert entered.wait(2)
+        assert not reading.pending
         status, page = api("/prefetch", {"session": "new-page", "paragraphs": ["Читаю страницу."]})
         assert status == 200
     finally:
         release.set()
-        for thread in workers:
-            thread.join(5)
-
-    assert late.text == "Вторая." and list(reading.pending) == page["ids"]
+        worker.join(5)
+    assert result[0][0] == 409
+    assert list(reading.pending) == page["ids"]
     cached = json.loads((tmp_path / "abcdefghijk.en.ru.json").read_text())
     assert cached["lines"] == ["Первая.", "Вторая."]

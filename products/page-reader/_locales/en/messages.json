@@ -1,0 +1,17 @@
+{
+  "description": {
+    "message": "Listen to web pages, selected passages and stories in English or Russian. Speech runs on your Linux computer."
+  },
+  "actionTitle": {
+    "message": "Page Reader: read aloud"
+  },
+  "openPopup": {
+    "message": "Open Page Reader"
+  },
+  "toggleReading": {
+    "message": "Read or pause"
+  },
+  "readSelection": {
+    "message": "Read selected text aloud"
+  }
+}

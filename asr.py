@@ -114,6 +114,10 @@ def cpu_windows(pcm, wins, lang, progress=None):
     return per, info.language
 
 
+def cached(video, lang=None):
+    return (DONE / f"{video}.{lang or 'auto'}.{MODEL}.json").is_file()
+
+
 def recognised(video):
     """True when this video was already recognised: it had no captions, YouTube need not be asked again."""
     return any(DONE.glob(f"{video}.*.json"))

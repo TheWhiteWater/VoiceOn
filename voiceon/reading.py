@@ -67,8 +67,9 @@ def to_wav(audio, sr):
 
 def worker():
     global cache_bytes
-    import torch
-    torch.set_num_threads(speech.THREADS)
+    if not (speech.ROOT / ".venv/voiceon-only").exists():
+        import torch
+        torch.set_num_threads(speech.THREADS)
     while True:
         with lock:
             while not pending:
@@ -191,8 +192,11 @@ def health():
     for lang, choices in available.items():
         default = {"ru": speech.SPEAKER, "en": speech.EN_VOICE}.get(lang)
         defaults[lang] = default if default in choices else choices[0]
+    dub_voices = dict(available)
+    if "uk" in available and (speech.qwen_uk.weights() or speech.qwen_uk.supported()):
+        dub_voices["uk"] = [speech.qwen_uk.PREFIX + v for v in speech.OMNI_PRESETS] + available["uk"]
     with lock:
-        return {"ok": True, "ready": speech.ready.is_set(), "speaker": speech.SPEAKER, "queue": len(pending),
+        return {"dub_voices": dub_voices, "ok": True, "ready": speech.ready.is_set(), "speaker": speech.SPEAKER, "queue": len(pending),
                 "langs": list(available), "en_voice": defaults.get("en"),
                 "voices": available, "default_voices": defaults,
                 "cached": sum(1 for j in jobs.values() if j.state == "done"), "sample_rate": speech.SR}

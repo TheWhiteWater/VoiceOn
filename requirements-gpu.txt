@@ -3,5 +3,8 @@
 omnivoice
 transformers          # Whisper on the card (also an OmniVoice dependency)
 soundfile
+librosa
+einops
+psutil
 huggingface_hub
 mcp

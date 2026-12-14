@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "default_locale": "en",
+  "name": "Page Reader",
+  "version": "0.32.0",
+  "description": "__MSG_description__",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "__MSG_actionTitle__",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "offscreen",
+    "storage",
+    "contextMenus",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:3610/*"
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+U"
+      },
+      "description": "__MSG_openPopup__"
+    },
+    "toggle": {
+      "suggested_key": {
+        "default": "Alt+Shift+R",
+        "linux": "Alt+Shift+L"
+      },
+      "description": "__MSG_toggleReading__"
+    },
+    "read-selection": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "__MSG_readSelection__"
+    }
+  }
+}

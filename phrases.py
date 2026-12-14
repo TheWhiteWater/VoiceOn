@@ -68,15 +68,77 @@ def by_words(segments):
             for run in runs for r in cut(run)]
 
 
+TURN = re.compile(r">{2,}")
+
+
+def _parts(text):
+    """Visible runs and their relative offsets, including a trailing empty marker."""
+    parts = TURN.split(text)
+    total = sum(len(p.strip()) for p in parts) or 1
+    at = 0
+    for i, part in enumerate(parts):
+        size = len(part.strip())
+        yield i > 0, clean(part), at / total, size / total
+        at += size
+
+
+def turn_lines(segments):
+    """Keep explicit speaker changes before clean() removes the marker. No inferred identity."""
+    pending = False
+    for seg in segments:
+        text = seg.get("text", "")
+        if not TURN.search(text):
+            if clean(text):
+                yield dict(seg, turn=True) if pending else seg
+                pending = False
+            continue
+        start, duration = float(seg["start"]), float(seg.get("duration", 0))
+        words = seg.get("words") or []
+        # Preserve the real word clock where the word stream also carries the separators.
+        groups = [[]]
+        for i, word in enumerate(words):
+            t = float(word["t"])
+            end = float(words[i+1]["t"]) if i+1 < len(words) else start + duration
+            for boundary, part, offset, _ in _parts(word["w"]):
+                if boundary:
+                    groups.append([])
+                if part:
+                    groups[-1].append({"w": part, "t": t + max(0, end-t)*offset})
+        parts = list(_parts(text))
+        for i, (boundary, part, offset, share) in enumerate(parts):
+            pending |= boundary
+            if not part:
+                continue
+            line = {"text": part, "start": start + offset*duration, "duration": share*duration}
+            if len(groups) == len(parts) and groups[i]:
+                line["words"] = groups[i]
+                line["start"] = groups[i][0]["t"]
+            if pending:
+                line["turn"] = True
+            yield line
+            pending = False
+
+
 def group(segments, max_gap=1.2, max_seconds=14.0, max_chars=300):
     # Step 2 of the dub (docs/how-dub-works.md). A phrase here is a stretch of speech, not a sentence: auto captions
     # have no full stops, so these phrases are what the translator gets, often half a sentence.
     """[{text, start, duration, words?}] -> [{text, start, end}] in time order. With the time of every word: by_words."""
-    said = [s for s in segments if clean(s.get("text", ""))]
+    said = list(turn_lines(sorted(segments, key=lambda s: float(s.get("start", 0)))))
+    if any(s.get("turn") for s in said):
+        # Keep word-based grouping within a turn, never across it.
+        starts = [0] + [i for i, s in enumerate(said) if i and s.get("turn")] + [len(said)]
+        out = []
+        for a, b in zip(starts, starts[1:]):
+            out.extend(_group(said[a:b], max_gap, max_seconds, max_chars))
+        return out
+    return _group(said, max_gap, max_seconds, max_chars)
+
+
+def _group(said, max_gap, max_seconds, max_chars):
     if said and sum(bool(s.get("words")) for s in said) * 2 >= len(said):   # a track with word times: most lines
-        return by_words(segments)                                         # have them, its lines of one word do not
+        return by_words(said)                                         # have them, its lines of one word do not
     phrases, cur = [], None
-    for s in sorted(segments, key=lambda s: s["start"]):
+    for s in said:
         text = clean(s.get("text", ""))
         if not text:
             continue
@@ -158,7 +220,7 @@ def units(segments):
     where it leaves the screen), never after the next line starts: lines stay on screen far longer than they are
     said. In a track with word times a line of one word has none: it ends with its word, by its length. A long line
     is cut (cut_line), its time shared by length: a sentence is never smaller than a line."""
-    said = [s for s in segments if clean(s.get("text", ""))]
+    said = list(turn_lines(segments))
     timed = sum(bool(s.get("words")) for s in said) * 2 >= len(said) > 0
     out = []
     for s in said:
@@ -170,7 +232,8 @@ def units(segments):
         else:
             start = float(s["start"])
             end = start + (len(text) / SRC_RATE + 0.15 if timed else float(s.get("duration", 0)))
-        out.append({"text": text, "start": start, "end": max(end, start)})
+        out.append({"text": text, "start": start, "end": max(end, start),
+                    **({"turn": True} if s.get("turn") else {})})
     out.sort(key=lambda u: u["start"])
     for u, nxt in zip(out, out[1:]):
         u["end"] = min(u["end"], nxt["start"])
@@ -178,9 +241,11 @@ def units(segments):
     for u in out:
         pieces = cut_line(u["text"])
         total, t = sum(map(len, pieces)), u["start"]
-        for piece in pieces:
+        for i, piece in enumerate(pieces):
             dt = (u["end"] - u["start"]) * len(piece) / total
-            cut.append({"text": piece, "start": t, "end": t + dt}); t += dt
+            cut.append({"text": piece, "start": t, "end": t + dt,
+                        **({"turn": True} if not i and u.get("turn") else {})})
+            t += dt
     return cut
 
 

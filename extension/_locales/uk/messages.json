@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Слухайте відео YouTube англійською, російською або українською. Озвучення створюється на вашому комп’ютері з Linux."
+  },
+  "actionTitle": {
+    "message": "VoiceOn: озвучення YouTube"
+  },
+  "openPopup": {
+    "message": "Відкрити VoiceOn"
+  }
+}
