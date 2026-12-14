@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "default_locale": "en",
   "name": "VoiceOn",
-  "version": "0.45.1",
-  "version_name": "0.45.1 Public",
+  "version": "0.45.2",
+  "version_name": "0.45.2 Public",
   "description": "__MSG_description__",
   "action": {
     "default_popup": "popup.html",

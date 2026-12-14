@@ -68,6 +68,7 @@ class DubJob:
         self.video, self.lang, self.source, self.voice, self.translator = video, lang, source, voice, translator
         self.personal = False
         self.translation_error = False
+        self.translation_reason = ""
         self.chatgpt_error = False
         self.chatgpt_reason = ""
         self.youtube_translate = youtube_translate
@@ -127,7 +128,7 @@ class DubJob:
             eta = round((time.time() - self.voicing_t0) / self.done * (self.total - self.done))
         playable = self.ready if self.state == "partial" else self.ready.difference(self.skipped)
         st = {"job": self.key, "state": self.state, "done": self.done, "total": self.total, "eta_s": eta,
-              "error": self.error, "translation_error": self.translation_error, "chatgpt_error": self.chatgpt_error, "chatgpt_reason": self.chatgpt_reason, "captions": self.captions, "video": self.video, "lang": self.lang, "voice": self.voice,
+              "error": self.error, "translation_error": self.translation_error, "translation_reason": self.translation_reason, "chatgpt_error": self.chatgpt_error, "chatgpt_reason": self.chatgpt_reason, "captions": self.captions, "video": self.video, "lang": self.lang, "voice": self.voice,
               # version 6: piece k of the track runs from edges[k] to edges[k+1] (seconds of video); `ready` are the
               # pieces made so far, in any order (the viewer's position first)
               "edges": self.edges, "ready": sorted(playable),
@@ -350,6 +351,10 @@ class DubJob:
         except Exception as e:
             self.translation_error = isinstance(e, translate.Untranslated)
             self.chatgpt_error = (locals().get("provider") or {}).get("kind") == "chatgpt" and isinstance(e, translate.Untranslated)
+            if self.translation_error and str(e) in {
+                    "local_unreachable", "api_unreachable", "api_auth", "rate", "timeout", "api_http",
+                    "invalid_script", "wrong_language"}:
+                self.translation_reason = str(e)
             if self.chatgpt_error:
                 self.chatgpt_reason = str(e)[:48]
             self.state, self.error = "error", f"{type(e).__name__}: {e}"[:300]

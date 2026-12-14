@@ -84,7 +84,7 @@ def interface_messages():
 
 
 def health():
-    return {**reading.health(), "server_version": "0.45.0",
+    return {**reading.health(), "server_version": "0.45.2",
             "dub_workers": sum(t.name == "dub" for t in threading.enumerate())}
 
 

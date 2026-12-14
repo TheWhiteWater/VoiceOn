@@ -155,10 +155,14 @@ for (const [id, width] of [['P07', 800], ['P08', 640]]) {
   });
 }
 
-test('a ChatGPT quota error opens translator selection and lets the viewer retry', async t => {
+for (const [kind, error] of [
+  ['chatgpt', {chatgpt_error:true, chatgpt_reason:'limit'}],
+  ['local', {translation_reason:'local_unreachable'}],
+  ['claude', {translation_reason:'invalid_script'}],
+]) test(kind + ' translation failure opens settings and lets the viewer retry', async t => {
   const {api, context, base} = await launchVoiceOn(t, {isPublic:'store'});
-  api.translator.kind = 'chatgpt';
-  api.dubResults = [{state:'error', chatgpt_error:true, chatgpt_reason:'limit', translation_error:true},
+  api.translator.kind = kind;
+  api.dubResults = [{state:'error', ...error, translation_error:true},
     {state:'translating'}];
   const tab = await openPlayerMenu(context);
   const menu = tab.getByRole('dialog');

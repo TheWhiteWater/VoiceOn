@@ -400,6 +400,36 @@ def sentence_prompt(part, target, gaps, drafts=None, *, compact=False):
             + json.dumps(lines, ensure_ascii=False, separators=(",", ":")))
 
 
+def dialogue_rows(units, gaps, drafts):
+    """Assign timed phrases before translation so a reply has its own ID in the full-script request."""
+    rows, spans = [], []
+    for i, unit in enumerate(units):
+        if (not rows or unit.get("turn") or gaps[i] or phrases.SENTENCE_END.search(rows[-1]["t"])
+                or unit["end"] - units[spans[-1][0]]["start"] > phrases.LONGEST_RUN
+                or len(rows[-1]["t"]) + 1 + len(unit["text"]) > phrases.UNIT_CHARS):
+            spans.append((i, i))
+            rows.append({"i": len(rows) + 1, "t": unit["text"], **({"turn": 1} if unit.get("turn") else {})})
+        else:
+            spans[-1] = (spans[-1][0], i)
+            rows[-1]["t"] += " " + unit["text"]
+        rows[-1]["s"] = round(max(.1, unit["end"] - units[spans[-1][0]]["start"]), 1)
+        if drafts and drafts[i]:
+            rows[-1]["y"] = (rows[-1].get("y", "") + " " + drafts[i]).strip()
+    return rows, spans
+
+
+def dialogue_prompt(rows, target):
+    return (f"Translate this entire dialogue into natural spoken {NAMES.get(target, target)}. "
+            "Read all rows for context. Each numbered row is already timed for dubbing (s = seconds). "
+            "Translate each row exactly once, including one-word replies. Keep names, numbers and meaning. "
+            "Do not move speech between rows. Never write speaker labels or >>. "
+            "If one row contains several speakers, return their replies as an array of strings for that row. "
+            + (DRAFT if any("y" in row for row in rows) else "") +
+            'Return only {"sentences":[[1,1,"translation"],[2,2,"translation"]]}. '
+            f"Both numbers must equal the input row ID, in order, for all {len(rows)} rows.\n"
+            + json.dumps(rows, ensure_ascii=False, separators=(",", ":")))
+
+
 def parse_sentences(text):
     """The model's answer -> [{"from", "to", "t"}], or None. Accepts the object asked for, fenced or with words
     around it, and one whose wrapper is broken (every whole entry is kept)."""
@@ -563,7 +593,12 @@ def sentences_cached(units, video, captions_lang, target, cache, complete=None, 
         from functools import partial
         complete = partial(globals()["complete"], provider=st)
     gaps = phrases.silences(units)
-    prompt = sentence_prompt(units, target, gaps, drafts, compact=True)
+    spans = None
+    if turns:
+        rows, spans = dialogue_rows(units, gaps, drafts)
+        prompt = dialogue_prompt(rows, target)
+    else:
+        prompt = sentence_prompt(units, target, gaps, drafts, compact=True)
     if check_stop:
         check_stop()
     started = time.monotonic()
@@ -573,12 +608,29 @@ def sentences_cached(units, video, captions_lang, target, cache, complete=None, 
         answer = complete(prompt)
     except Exception as exc:
         from voiceon.chatgpt import Failure
-        reason = str(exc) if isinstance(exc, Failure) else type(exc).__name__
+        if isinstance(exc, Failure):
+            reason = str(exc)
+        elif isinstance(exc, urllib.error.HTTPError):
+            reason = {401: "api_auth", 403: "api_auth", 429: "rate"}.get(exc.code, "api_http")
+        elif isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)) or isinstance(getattr(exc, "reason", None), TimeoutError):
+            reason = "timeout"
+        elif isinstance(exc, (urllib.error.URLError, ConnectionError)):
+            reason = "local_unreachable" if st["kind"] == "local" else "api_unreachable"
+        else:
+            reason = type(exc).__name__
         raise Untranslated(reason) from exc
     if check_stop:
         check_stop()
     entries = parse_sentences(answer) if isinstance(answer, str) else None
     entries = unpack_replies(entries)
+    if spans and entries:
+        for i, entry in enumerate(entries, 1):
+            if (i > len(spans) or type(entry.get("from")) is not int or type(entry.get("to")) is not int
+                    or entry["from"] != i or entry["to"] != i):
+                entries = None
+                break
+            a, b = spans[i - 1]
+            entry.update({"from": a + 1, "to": b + 1})
     fault = sentence_fault(entries, units, gaps, target)
     if fault:
         log.warning("%s full transcript rejected: %s", st["kind"], fault)

@@ -287,6 +287,7 @@ for (const [reason, expected] of [['limit', /usage limit/], ['incomplete', /inco
     await on(b);
     await b.until(() => expected.test(b.note()), 'translation failure reason');
     assert.equal(s.prepares.length, 1);
+    assert.equal((await b.state()).canChangeTranslator, true);
     assert.equal(opened(b), false);
   });
 }

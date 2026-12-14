@@ -58,6 +58,30 @@ def test_bad_turn_stops_before_tts(tmp_path,answer):
     assert len(calls) == 1 and not list(tmp_path.iterdir())
 
 
+def test_dialogue_ids_cover_continuations_and_short_replies(tmp_path):
+    units = phrases.units([line("Wo fährt"), line("der Zug ab?", 2), line(">> Gleis sieben.", 4)])
+    def provider(prompt):
+        rows = json.loads(prompt.splitlines()[-1])
+        assert [r["t"] for r in rows] == ["Wo fährt der Zug ab?", "Gleis sieben."]
+        assert rows[0]["y"] == "Where does the train leave?"
+        return '[[1,1,"Where does the train leave?"],[2,2,"Platform seven."]]'
+    out = translate.sentences_cached(units, "platform", "de", "en", tmp_path, complete=provider,
+                                     drafts=["Where does", "the train leave?", ""])
+    assert [(e["a"],e["b"],e["text"]) for e in out] == [
+        (0,1,"Where does the train leave?"), (2,2,"Platform seven.")]
+
+
+def test_unreachable_local_api_has_actionable_reason(tmp_path, monkeypatch):
+    from urllib.error import URLError
+    def offline(*args, **kwargs):
+        raise URLError(ConnectionRefusedError())
+    monkeypatch.setattr(translate, "complete", offline)
+    with pytest.raises(translate.Untranslated, match="^local_unreachable$"):
+        translate.sentences_cached(phrases.units([line("Hallo!")]), "offline", "de", "en", tmp_path,
+                                   provider={"kind":"local","model":"gemma"})
+    assert not list(tmp_path.iterdir())
+
+
 def test_retry_changes_temperature_only_for_failed_audio(monkeypatch):
     calls = []
     def synth(items, *, steps=32):

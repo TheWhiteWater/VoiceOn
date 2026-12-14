@@ -4,6 +4,14 @@ var VoiceOnUI = globalThis.VoiceOnUI || (() => {
   const storeVideo = !!globalThis.chrome?.runtime?.getManifest?.()?.version_name?.endsWith(' Store Public');
   const publicVideo = !!globalThis.chrome?.runtime?.getManifest?.()?.version_name?.endsWith(' Public');
   const messages = {
+    localUnreachable: ["Cannot reach the local translation server. Check that it is running and verify its address.", "Нет связи с локальным переводчиком. Проверьте, запущен ли сервер и верно ли указан адрес.", "Немає зв’язку з локальним перекладачем. Перевірте, чи запущено сервер і чи правильна адреса."],
+    apiUnreachable: ["Cannot connect to the translation API.", "Нет связи с API перевода.", "Немає зв’язку з API перекладу."],
+    apiFailed: ["The translation API returned an error.", "API перевода вернул ошибку.", "API перекладу повернув помилку."],
+    apiAuth: ["The translation API denied access. Check your API key.", "API перевода отказал в доступе. Проверьте ключ.", "API перекладу відмовив у доступі. Перевірте ключ."],
+    apiRate: ["The translation API reached its request limit.", "Достигнут лимит запросов к API перевода.", "Вичерпано ліміт запитів до API перекладу."],
+    apiTimeout: ["The translator took too long to respond.", "Истекло время ожидания ответа переводчика.", "Минув час очікування відповіді перекладача."],
+    translationInvalid: ["The translated script failed caption validation.", "Перевод не прошёл проверку соответствия субтитрам.", "Переклад не пройшов перевірку відповідності субтитрам."],
+    translationLanguage: ["The translator returned text in the wrong language.", "Переводчик вернул текст на другом языке.", "Перекладач повернув текст іншою мовою."],
     fullTranslationFailed: ["Full translation failed. No audio generated.", "Не удалось перевести весь текст. Озвучка не началась.", "Не вдалося перекласти весь текст. Озвучення не розпочалося."],
     chatgptHint: ["OpenAI receives transcript text. Uses your ChatGPT plan.", "Текст получает OpenAI. Расходуется лимит ChatGPT.", "Текст отримує OpenAI. Використовується ліміт ChatGPT."],
     chatgptSetup: ["Set up ChatGPT ↗", "Настроить ChatGPT ↗", "Налаштувати ChatGPT ↗"],

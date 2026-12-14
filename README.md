@@ -37,7 +37,7 @@ A subtitle gives us a start time and an end time. The translated sentence may ta
 
 On **Ubuntu or Debian (x86-64)** with a supported NVIDIA CUDA or AMD ROCm GPU:
 
-1. [Download VoiceOn Setup for Linux (.deb)](https://github.com/TheWhiteWater/VoiceOn/raw/refs/heads/master/packaging/linux/dist/voiceon-setup_0.45.0-1_amd64.deb) and open it with your software installer.
+1. [Download VoiceOn Setup for Linux (.deb)](https://github.com/TheWhiteWater/VoiceOn/raw/refs/heads/master/packaging/linux/dist/voiceon-setup_0.45.2-1_amd64.deb) and open it with your software installer.
 2. Open **VoiceOn Setup** from the applications menu and click **Set up VoiceOn**. It downloads the GPU libraries and OmniVoice (about 3.3 GB for the model). Keep the window open until it says **Ready**.
 3. Open VoiceOn in Chrome, start the server, then enable **Voice-over** on a captioned video. Try English narration on a video with English captions first.
 

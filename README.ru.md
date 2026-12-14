@@ -32,7 +32,7 @@ VoiceOn добавляет кнопку в плеер YouTube. Выберите 
 
 Для Ubuntu и Debian на x86-64 с поддерживаемой видеокартой NVIDIA CUDA или AMD ROCm:
 
-1. [Скачайте VoiceOn Setup (.deb)](https://github.com/TheWhiteWater/VoiceOn/raw/refs/heads/master/packaging/linux/dist/voiceon-setup_0.45.0-1_amd64.deb) и откройте пакет через менеджер программ.
+1. [Скачайте VoiceOn Setup (.deb)](https://github.com/TheWhiteWater/VoiceOn/raw/refs/heads/master/packaging/linux/dist/voiceon-setup_0.45.2-1_amd64.deb) и откройте пакет через менеджер программ.
 2. В меню приложений откройте **VoiceOn Setup** и нажмите **Set up VoiceOn**. Мастер установит библиотеки GPU, загрузит OmniVoice (около 3,3 ГБ для самой модели) и зарегистрирует расширение в браузере.
 3. Когда появится **Ready**, запустите сервер из VoiceOn в Chrome и включите озвучку на видео с субтитрами.
 

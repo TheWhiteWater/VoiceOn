@@ -13,8 +13,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   let activeDub = dubIdle();
 
   // What the popup shows about the dub: a line, no controls (the dub is driven from the player).
-  const canChangeTranslator = () => activeDub.prep?.chatgpt_error === true &&
-    ['limit', 'rate'].includes(activeDub.prep.chatgpt_reason);
+  const canChangeTranslator = () => activeDub.prep?.translation_error === true || activeDub.prep?.chatgpt_error === true;
   const dubSummary = () => ({ on: activeDub.on, status: activeDub.status, tabId: activeDub.tabId, title: activeDub.title, note: format(activeDub.note), ahead: activeDub.ahead,
     canChangeTranslator: canChangeTranslator(), captions: captionLabel(activeDub.captions), need: activeDub.need, stage: activeDub.prep?.state || '', edges: activeDub.prep?.edges?.length ? activeDub.prep.edges.at(-1) : 0,
     voiced: voicedSeconds(activeDub.prep), ...voiceResult(activeDub.prep) });
@@ -318,7 +317,10 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
         if (d.translation_error) {
           activeDub.prep = d;
           activeDub.status = 'waiting';
-          setNote(msg('fullTranslationFailed'));
+          const reasons = {local_unreachable:'localUnreachable', api_unreachable:'apiUnreachable',
+            api_http:'apiFailed', api_auth:'apiAuth', rate:'apiRate', timeout:'apiTimeout',
+            invalid_script:'translationInvalid', wrong_language:'translationLanguage'};
+          setNote(msg(reasons[d.translation_reason] || 'fullTranslationFailed'));
           publish();
           return;
         }
