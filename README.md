@@ -35,12 +35,13 @@ A subtitle gives us a start time and an end time. The translated sentence may ta
 
 ## Chrome Web Store
 
-VoiceOn 0.45.0 needs a separate Linux companion, a supported CUDA or ROCm GPU, Python 3, FFmpeg, Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Allow disk space and time for the speech model download.
+On **Ubuntu or Debian (x86-64)** with a supported NVIDIA CUDA or AMD ROCm GPU:
 
-1. After installing the Chrome extension, open VoiceOn and expand the installation instructions.
-2. Run `git clone https://github.com/TheWhiteWater/VoiceOn.git` and `cd VoiceOn` in a terminal. If you already have a clean checkout of the public master branch, update it with `git pull --ff-only` instead.
-3. Copy and run the command shown in the popup. It starts with `sh install.sh --product voiceon --extension-id` and includes your extension ID. Register it even if you previously used an unpacked build.
-4. Reopen Chrome, start the companion from VoiceOn and open a captioned YouTube video. Choose English or Ukrainian in the player. Try English captions with an English voice first. This needs no translation account.
+1. [Download VoiceOn Setup for Linux (.deb)](https://github.com/TheWhiteWater/VoiceOn/raw/refs/heads/master/packaging/linux/dist/voiceon-setup_0.45.0-1_amd64.deb) and open it with your software installer.
+2. Open **VoiceOn Setup** from the applications menu and click **Set up VoiceOn**. It downloads the GPU libraries and OmniVoice (about 3.3 GB for the model). Keep the window open until it says **Ready**.
+3. Open VoiceOn in Chrome, start the server, then enable **Voice-over** on a captioned video. Try English narration on a video with English captions first.
+
+The package installs a setup window. The speech runtime and model downloads belong to your user account. Setup uses the store extension ID automatically. For other Linux distributions or an existing source installation, use the [Linux source installer](#install-on-linux) and the command shown in the extension popup.
 
 The store build requires captions. The unpacked version also supports local transcription. Review [data use](extension/PRIVACY.md) before selecting a translation provider.
 

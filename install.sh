@@ -91,8 +91,14 @@ fi
 if [ -n "$gpu" ]; then
   echo "== GPU worker and models"
   if [ ! -x .venv-tts/bin/python ]; then uv venv --python 3.12 .venv-tts; fi
-  uv pip install --python .venv-tts/bin/python --torch-backend "$gpu" \
-    torch torchaudio -r requirements-gpu.txt
+  set -- torch torchaudio
+  if [ "$product" = voiceon ] && [ -n "$extension_id" ]; then
+    if [ "$gpu" = rocm7.2 ]; then
+      set -- 'torch==2.13.0+rocm7.2' 'torchaudio==2.11.0+rocm7.2'
+    fi
+    set -- "$@" 'omnivoice==0.2.1' 'transformers==5.26.0'
+  fi
+  uv pip install --python .venv-tts/bin/python --torch-backend "$gpu" "$@" -r requirements-gpu.txt
   .venv-tts/bin/python -c 'import sys, torch; sys.exit(0 if torch.cuda.is_available() else "GPU unavailable to PyTorch. Check the driver and rerun, or use sh install.sh --cpu.")'
   mkdir -p .venv-tts/qwen-uk
   # Qwen3 Ukrainian requires Transformers 4.57 alongside OmniVoice and Whisper.
