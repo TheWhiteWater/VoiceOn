@@ -11,6 +11,16 @@ Two independent Chrome extensions use one local speech companion on Linux. Insta
 
 **Both are free for personal and other noncommercial use.** Their interfaces open in English. Public VoiceOn supports English and Ukrainian. Personal VoiceOn also supports Russian. [Licence](LICENSE) · [Page Reader privacy](products/page-reader/PRIVACY.md) · [VoiceOn privacy](extension/PRIVACY.md) · [Русская документация](README.ru.md)
 
+## From YouTube captions to spoken English or Ukrainian
+
+Choose the language you want to hear. VoiceOn can translate captions from any source language your selected translator supports. German and Japanese captions can both become English narration. Choose English for an English tutorial to hear the original wording in a different voice while you watch the instructor’s cursor.
+
+* **Check what language the captions actually use.** A local py3langid model samples the beginning, middle and end of long tracks. If the text confidently contradicts YouTube’s label, VoiceOn uses the detected language to decide whether translation is needed.
+* **Translate in context, then speak in pieces.** The model receives the whole timed script in one request. VoiceOn checks the returned lines before starting synthesis and carries marked dialogue turns through the pipeline.
+* **Keep a consistent narrator.** OmniVoice reuses a saved voice reference across batches. Short replies get extra time. In Auto mode for English, a bundled CatBoost duration estimator helps choose between 8, 16 and 32 synthesis steps.
+* **Start when enough speech is ready.** The player checks how much consecutive audio is available from the current playhead. The required buffer adapts to measured generation speed and playback rate. Completed tracks can be replayed from the local cache.
+* **Choose the speech engine.** English uses OmniVoice. Ukrainian defaults to Qwen3 Ukrainian by aloudreader and also supports OmniVoice. The store build uses YouTube captions. The unpacked build can transcribe missing captions locally with Whisper large-v3.
+
 ## Chrome Web Store
 
 VoiceOn 0.45.0 needs a separate Linux companion, a supported CUDA or ROCm GPU, Python 3, FFmpeg, Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Allow disk space and time for the speech model download.
@@ -65,7 +75,7 @@ On Linux, **Alt+Shift+U** opens Page Reader, **Alt+Shift+L** starts or pauses re
 
 On a YouTube watch page, open VoiceOn next to the captions button. Choose **Translate to**, pick the language and turn on **Voice-over**. The local service prepares the track. Pause, seek or change speed with the video controls. Lower **Original audio** to hear the translated voice more clearly.
 
-**Speech server ready** reports the state of the VoiceOn speech service. **Use YouTube captions** and **Use YouTube auto-translation** start enabled. Turn off auto-translation to use original captions with your translator. Turn off captions to transcribe the audio with Whisper. Save the choices before starting the next voice-over. If you use an external model server, start it separately. Check **Voice-over text** in the player for the actual source of the current track. Changing settings does not change an existing recording.
+**Speech server ready** reports the state of the VoiceOn speech service. **Use YouTube captions** and **Use YouTube auto-translation** start enabled. Turn off auto-translation to use original captions with your translator. In the unpacked build, turn off captions to transcribe the audio with Whisper. Save the choices before starting the next voice-over. If you use an external model server, start it separately. Check **Voice-over text** in the player for the actual source of the current track. Changing settings does not change an existing recording.
 
 Ukrainian speech uses Qwen3 Ukrainian by default, with OmniVoice available in Settings.
 
@@ -85,7 +95,7 @@ Film frame from *Spring*, directed by Andy Goralczyk. © Blender Foundation | cl
 
 ## How it works
 
-1. **Captions.** The extension first reads captions from the YouTube player. If the player supplies none, the server can fetch them through TubeBridge, our free tool for working with YouTube transcripts. When captions are unavailable, Whisper large-v3 recognises the speech. On our test machine it transcribed a 13-minute video in about 1.5 minutes on GPU. It can also run on CPU. [TubeBridge on GitHub](https://github.com/TheWhiteWater/tube-bridge)
+1. **Captions.** The extension first reads captions from the YouTube player. In the unpacked build, if the player supplies none, the server can fetch them through TubeBridge, our free tool for working with YouTube transcripts. This build can also recognise the speech with Whisper large-v3. On our test machine it transcribed a 13-minute video in about 1.5 minutes on GPU. It can also run on CPU. [TubeBridge on GitHub](https://github.com/TheWhiteWater/tube-bridge)
 2. **Translation.** VoiceOn checks the caption language locally with py3langid before selecting the route. It also checks translated scripts and cached tracks. Matching captions go straight to speech. When translation is needed, VoiceOn sends the full timed transcript to the selected translator in one request. It checks the entire script before generating audio in pieces. If the model cannot handle the length or leaves out a line, translation stops without an automatic retry.
 3. **Voice.** OmniVoice speaks each phrase at its own pace. VoiceOn can speed up a recording to help it fit its caption window. [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice)
 4. **One track** as long as the video, played in sync with it (pause, seek and speed follow the video); the original
