@@ -1,7 +1,7 @@
 // Real extension pages and content scripts in Chromium. The fixture supplies a local API and a YouTube player shell.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { eventually, launchVoiceOn, openPlayerMenu } from './ui-browser.mjs';
+import { eventually, launchVoiceOn, openPlayerMenu, withNativePopup } from './ui-browser.mjs';
 
 async function tabTo(page, control, backwards = false) {
   const key = backwards ? 'Shift+Tab' : 'Tab';
@@ -154,3 +154,27 @@ for (const [id, width] of [['P07', 800], ['P08', 640]]) {
     await eventually(() => api.prepares.length === 1, 'Clicking the switch did not start preparation');
   });
 }
+
+test('a ChatGPT quota error opens translator selection and lets the viewer retry', async t => {
+  const {api, context, base} = await launchVoiceOn(t, {isPublic:'store'});
+  api.translator.kind = 'chatgpt';
+  api.dubResults = [{state:'error', chatgpt_error:true, chatgpt_reason:'limit', translation_error:true},
+    {state:'translating'}];
+  const tab = await openPlayerMenu(context);
+  const menu = tab.getByRole('dialog');
+  await menu.getByRole('switch', {name:'Voice-over', exact:true}).click();
+  await menu.getByRole('button', {name:'Choose another translator'}).waitFor();
+  await tab.keyboard.press('Escape');
+  await tab.locator('#voiceon-note').getByRole('button', {name:'Choose another translator'}).click();
+  await withNativePopup(context, base, async read => {
+    await eventually(() => read("location.hash === '#settings' && document.activeElement?.id === 'tr-kind'"),
+      'The action should open and focus translator selection');
+  });
+  assert.equal(api.prepares.length, 1);
+  assert.equal(api.writes.length, 0);
+  await tab.bringToFront();
+  await tab.locator('.voiceon-btn').click();
+  await menu.getByRole('button', {name:'Retry translation'}).click();
+  await eventually(() => api.prepares.length === 2, 'The viewer can restart the stopped job');
+  await tab.locator('#voiceon-note button').waitFor({state:'detached'});
+});

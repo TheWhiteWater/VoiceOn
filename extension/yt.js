@@ -338,6 +338,9 @@
     return '';
   }
   function statusLine(s) {
+    if (s.canChangeTranslator) return `<div class="status err">${esc(s.note)}` +
+      `<button class="retry" type="button" data-act="settings">${t('changeTranslator')}</button>` +
+      `<button class="retry" type="button" data-act="retry">${t('retryTranslation')}</button></div>`;
     const failure = voiceFailureMessage(s);
     if (failure) return `<div class="status err">${esc(failure)}` +
       `<button class="retry" type="button" data-act="retry">${t('retryDub')}</button></div>`;

@@ -23,6 +23,7 @@
   let edges = [], voiced = new Set(), final = false;   // pieces of the track (seconds) and those made
   // 0.17 («Стыки»): the piece whose end the video waits at while the player finishes its voice, or -1
   let holding = -1;
+  let offerTranslator = false;
   let note = '', noteEl = null;                        // what the player says while waiting
   const expect = { play: 0, pause: 0 };                // our own play() and pause(), told apart from the person's
   let phrases = [], subs = null, shown = -1;           // translated subtitles over the video (from the dub's manifest)
@@ -193,7 +194,21 @@
       (player() || video?.parentElement)?.appendChild(noteEl);
     }
     noteEl.lang = VoiceOnUI.language;
-    if (noteEl.textContent !== text) noteEl.textContent = text;
+    const actionLabel = offerTranslator ? t('changeTranslator') : '';
+    if (noteEl.textContent !== text + actionLabel) {
+      noteEl.textContent = text;
+      if (actionLabel) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = actionLabel;
+        button.style.cssText = 'display:block;margin:8px auto 0;padding:6px 12px;border:0;border-radius:6px;background:#fff;color:#171717;font:inherit;cursor:pointer;pointer-events:auto';
+        button.onclick = event => {
+          event.stopPropagation();
+          send({ type: 'open-settings' });
+        };
+        noteEl.appendChild(button);
+      }
+    }
     noteEl.style.display = '';
   }
 
@@ -394,7 +409,7 @@
     clearInterval(timer); timer = null;
     unbindVideo();
     subs?.remove(); subs = null; shown = -1; phrases = [];
-    noteEl?.remove(); noteEl = null; note = '';
+    noteEl?.remove(); noteEl = null; note = ''; offerTranslator = false;
     document.removeEventListener('yt-navigate-start', onNavigate);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener?.('pagehide', onNavigate);
@@ -405,8 +420,8 @@
 
   // background.js -> page
   function setReady(e, r, f = false, cost = null) { voiceCost = cost; edges = e || []; voiced = new Set(r || []); final = !!f; lower(); check(); report(); return voiced.size; }
-  const setNote = (text) => { note = text || ''; drawNote(); return note; };
-  const setLanguage = (language, text) => { VoiceOnUI.setLanguage(language); return setNote(text); };
+  const setNote = (text, offer = false) => { offerTranslator = offer; note = text || ''; drawNote(); return note; };
+  const setLanguage = (language, text, offer) => { VoiceOnUI.setLanguage(language); return setNote(text, offer); };
   const setDuck = (x) => { duck = Math.min(1, Math.max(0, +x || 0)); lower(); return duck; };
   const setSubs = (v) => { subsOn = !!v; shown = -1; showSubs(); return subsOn; };
   const subsShown = () => subsOn;

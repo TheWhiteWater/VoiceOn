@@ -13,8 +13,10 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   let activeDub = dubIdle();
 
   // What the popup shows about the dub: a line, no controls (the dub is driven from the player).
+  const canChangeTranslator = () => activeDub.prep?.chatgpt_error === true &&
+    ['limit', 'rate'].includes(activeDub.prep.chatgpt_reason);
   const dubSummary = () => ({ on: activeDub.on, status: activeDub.status, tabId: activeDub.tabId, title: activeDub.title, note: format(activeDub.note), ahead: activeDub.ahead,
-    captions: captionLabel(activeDub.captions), need: activeDub.need, stage: activeDub.prep?.state || '', edges: activeDub.prep?.edges?.length ? activeDub.prep.edges.at(-1) : 0,
+    canChangeTranslator: canChangeTranslator(), captions: captionLabel(activeDub.captions), need: activeDub.need, stage: activeDub.prep?.state || '', edges: activeDub.prep?.edges?.length ? activeDub.prep.edges.at(-1) : 0,
     voiced: voicedSeconds(activeDub.prep), ...voiceResult(activeDub.prep) });
   const voiceResult = (p) => ({ voiceFailure: p?.voice_failure || '', voiceUnavailable: !!p?.voice_unavailable,
     done: p?.done || 0, total: p?.total || 0 });
@@ -27,6 +29,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   const dubView = (tabId, video, documentId) => {
     const mine = ownsDub(tabId, video, documentId);
     return { uiLanguage: prefs.uiLanguage, on: mine, isThisTab: mine, status: mine ? activeDub.status : 'off', prep: mine ? activeDub.prep : null, note: mine ? format(activeDub.note) : '',
+      canChangeTranslator: mine && canChangeTranslator(),
       ...voiceResult(mine ? activeDub.prep : null),
       ahead: mine ? activeDub.ahead : 0, need: mine ? activeDub.need : 0, captions: mine ? captionLabel(activeDub.captions) : '', server: service.server,
       dubLang: prefs.dubLang, dubSource: prefs.dubSource, voices: prefs.dubVoices, serverVoices: service.serverVoices, subs: prefs.subs,
@@ -69,7 +72,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   function setNote(note) {
     if (format(activeDub.note) === format(note)) return;
     activeDub.note = note;
-    if (activeDub.on && activeDub.tabId != null) dubCall(activeDub, 'setNote', format(note)).catch(() => {});
+    if (activeDub.on && activeDub.tabId != null) dubCall(activeDub, 'setNote', format(note), canChangeTranslator()).catch(() => {});
     publish();
   }
 
@@ -496,7 +499,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
         return panelState();
       case 'dub-retry':
         await changeDub(async () => {
-          if (!owns() || !activeDub.prep?.voice_failure) return;
+          if (!owns() || !(activeDub.prep?.voice_failure || canChangeTranslator())) return;
           await dubOff({ forget: false });
           await dubOn(owner, true);
         });
@@ -619,7 +622,7 @@ function createVideoDubbing({ prefs, service, publish, platform }, youtube) {
   }
 
   function updateLanguage() {
-    if (activeDub.on) dubCall(activeDub, 'setLanguage', prefs.uiLanguage, format(activeDub.note)).catch(() => {});
+    if (activeDub.on) dubCall(activeDub, 'setLanguage', prefs.uiLanguage, format(activeDub.note), canChangeTranslator()).catch(() => {});
   }
 
   return { restore, resumePolling, updateLanguage, snapshot: () => ({ ...activeDub, manifest: null }), summary: dubSummary,

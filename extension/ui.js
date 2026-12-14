@@ -10,6 +10,8 @@ var VoiceOnUI = globalThis.VoiceOnUI || (() => {
     chatgptFailed: ["ChatGPT could not finish the translation.", "ChatGPT не завершил перевод.", "ChatGPT не завершив переклад."],
     chatgptAuth: ["Check ChatGPT sign-in and permissions.", "Проверьте вход и разрешения ChatGPT.", "Перевірте вхід і дозволи ChatGPT."],
     chatgptModel: ["Choose another ChatGPT model.", "Выберите другую модель ChatGPT.", "Виберіть іншу модель ChatGPT."],
+    changeTranslator: ["Choose another translator", "Выбрать другой переводчик", "Вибрати інший перекладач"],
+    retryTranslation: ["Retry translation", "Повторить перевод", "Повторити переклад"],
     chatgptLimit: ["ChatGPT usage limit reached.", "Достигнут лимит ChatGPT.", "Вичерпано ліміт ChatGPT."],
     chatgptRate: ["Too many ChatGPT requests. Try later.", "Слишком много запросов к ChatGPT. Повторите позже.", "Забагато запитів до ChatGPT. Спробуйте пізніше."],
     chatgptNetwork: ["ChatGPT connection interrupted.", "Связь с ChatGPT прервалась.", "Зв’язок із ChatGPT перервався."],

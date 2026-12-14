@@ -15,6 +15,7 @@ const route = () => location.hash === '#settings' ? 'video' : 'home';
 let settings = null, loadingSettings = null, nextSettingsTry = 0;
 let refreshSettingsLabels = () => {};
 let focusTranslator = route() === 'video';
+$('#change-translator').onclick = () => { focusTranslator = true; };
 function refreshLabels() {
   refreshSettingsLabels();
   $('#config-error').textContent = t('configFailed');
@@ -35,6 +36,7 @@ function renderProduct(s, ready, home) {
 function renderDub(d) {
   const line = $('#dub-line');
   line.hidden = !d?.on || (d.tabId != null && d.tabId !== tabId);
+  $('#change-translator').hidden = line.hidden || !d?.canChangeTranslator;
   const source = $('#dub-source');
   source.hidden = line.hidden || !d?.captions;
   source.textContent = source.hidden ? '' : t('captionOrigin', { source: d.captions });
