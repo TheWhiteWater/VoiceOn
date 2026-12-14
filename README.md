@@ -15,11 +15,23 @@ Two independent Chrome extensions use one local speech companion on Linux. Insta
 
 Choose the language you want to hear. VoiceOn can translate captions from any source language your selected translator supports. German and Japanese captions can both become English narration. Choose English for an English tutorial to hear the original wording in a different voice while you watch the instructor’s cursor.
 
-* **Check what language the captions actually use.** A local py3langid model samples the beginning, middle and end of long tracks. If the text confidently contradicts YouTube’s label, VoiceOn uses the detected language to decide whether translation is needed.
-* **Translate in context, then speak in pieces.** The model receives the whole timed script in one request. VoiceOn checks the returned lines before starting synthesis and carries marked dialogue turns through the pipeline.
-* **Keep a consistent narrator.** OmniVoice reuses a saved voice reference across batches. Short replies get extra time. In Auto mode for English, a bundled CatBoost duration estimator helps choose between 8, 16 and 32 synthesis steps.
-* **Start when enough speech is ready.** The player checks how much consecutive audio is available from the current playhead. The required buffer adapts to measured generation speed and playback rate. Completed tracks can be replayed from the local cache.
-* **Choose the speech engine.** English uses OmniVoice. Ukrainian defaults to Qwen3 Ukrainian by aloudreader and also supports OmniVoice. The store build uses YouTube captions. The unpacked build can transcribe missing captions locally with Whisper large-v3.
+### Engineering and benchmarks
+
+A subtitle gives us a start time and an end time. The translated sentence may take longer to say. VoiceOn estimates that cost before spending GPU time, then checks the audio it actually received.
+
+| What we measured | Previous approach | VoiceOn | Test conditions |
+| --- | ---: | ---: | --- |
+| Mean absolute error when predicting speech duration | 0.574 s | **0.269 s** | 1,220 English and Russian phrases from 30 videos. Five folds held out entire videos. For the 318 English phrases measured before time stretching, the error went from 0.422 to 0.321 s. |
+| English OmniVoice synthesis and audio checks | 4.900 s at 32 steps, 2.499 s at 16 | **1.860 s in Auto** | Eight lines, one voice, median of three warmed-up GPU runs. Five lines used 8 steps and three used 16. |
+| Wait for a playable audio buffer at 1× | Fixed 180 s of audio or the remaining track | **7.84 s earlier** | Replay of 33 track-generation logs. This is the median paired saving among the 19 tracks that started earlier, measured at buffer readiness. |
+
+**Where the gains come from**
+
+* **Plan before synthesis.** We trained CatBoost on our own dub timings and exported its numerical trees. The companion evaluates them directly. Auto budgets 8 steps for straightforward lines, 16 for short replies or difficult text, and 32 for dense numbers or recovery. [Duration estimator](voiceon/duration.py) · [Synthesis scheduler](voiceon/phrases_audio.py)
+* **Recover a missing reply without regenerating its neighbours.** In listening tests a short reply could come back as a click surrounded by silence. VoiceOn trims the clip, measures its duration and counts active 10 ms frames. Failed clips get another pass with adjusted sampling. In the 0.44 short-line trial, all 32 English and 100 Russian clips passed the signal checks, including seven Russian retries. Those checks measure presence of audio. We evaluate pronunciation separately by listening. [Audio checks](voiceon/phrases_audio.py)
+* **Keep dialogue turns through translation.** VoiceOn sends the full timed transcript in one request. It can accept several replies inside one caption, distribute its time between them, and reject a translation that crosses an explicitly marked speaker change before synthesis. OmniVoice reuses a saved voice reference across batches. [Caption processing](phrases.py)
+* **Start from the viewer’s playhead.** The player measures generation throughput and playback rate, then checks how much consecutive speech is ready at the current position. It can start playing while the GPU is still producing later segments. [Playback logic](extension/sync.js) · [Log replay](bench/lab_gate.mjs)
+* **Find the speech before running Whisper.** In the unpacked build, Silero VAD locates speech on the CPU. VoiceOn groups it into windows up to 30 seconds, skips gaps between windows, runs Whisper large-v3 in batches and maps the timestamps back onto the video. The store build starts from YouTube captions. A local language identifier checks the caption text before VoiceOn selects the translation route. [Speech recognition](asr.py) · [Language identification](caption_language.py)
 
 ## Chrome Web Store
 
